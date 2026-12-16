@@ -49,12 +49,9 @@ const themeLabel = computed(() => ({ system: "跟随系统", light: "浅色", da
     </main>
 
     <footer class="mx-auto hidden max-w-5xl items-center justify-between px-4 pt-4 pb-10 text-xs text-muted sm:flex">
-      <span class="flex items-center gap-2">
-        <span class="flex gap-0.5" aria-hidden="true">
+      <span class="flex gap-0.5" aria-hidden="true">
           <span class="size-1.5 rounded-full bg-blue" /><span class="size-1.5 rounded-full bg-red" /><span class="size-1.5 rounded-full bg-yellow" /><span class="size-1.5 rounded-full bg-green" />
         </span>
-        练习记录仅保存在本机浏览器
-      </span>
       <a href="https://github.com/mxr612/ear-trainer" target="_blank" rel="noopener" class="transition-colors hover:text-ink">GitHub ↗</a>
     </footer>
 

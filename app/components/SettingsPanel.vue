@@ -4,8 +4,6 @@ import { SlidersHorizontal, ChevronDown } from "@lucide/vue";
 defineProps<{
   /** One-line description of the current settings, shown while collapsed. */
   summary: string;
-  /** Shown inside the panel, e.g. that changes apply from the next round. */
-  note?: string;
 }>();
 
 const open = defineModel<boolean>("open", { default: false });
@@ -25,7 +23,6 @@ const open = defineModel<boolean>("open", { default: false });
     </button>
     <Transition name="expand">
       <div v-if="open" class="space-y-5 px-6 pt-1 pb-6">
-        <p v-if="note" class="rounded-xl bg-accent-soft px-4 py-2.5 text-xs text-accent">{{ note }}</p>
         <slot />
       </div>
     </Transition>

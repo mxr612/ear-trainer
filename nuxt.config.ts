@@ -20,7 +20,7 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: "zh-CN" },
       meta: [
         { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-        { name: "description", content: "在浏览器里练习音程、和弦、旋律听写与视唱。" },
+        { name: "description", content: "音程、和弦、旋律听写与视唱练习。" },
         { name: "theme-color", content: "#f7f7f5" },
       ],
       link: [

@@ -83,7 +83,7 @@ useHotkeys((e) => {
 
 <template>
   <div class="space-y-6">
-    <PageHeader :icon="Layers" eyebrow="Chords" title="和弦听辨" description="听一个和弦，判断它的性质：大、小、减、增，或是哪一种七和弦。" />
+    <PageHeader :icon="Layers" eyebrow="Chords" title="和弦听辨" />
 
     <SettingsPanel v-model:open="showSettings" :summary="summary">
       <SettingRow label="快速选择">
@@ -117,7 +117,6 @@ useHotkeys((e) => {
       :wrong-count="wrongPicks.length"
       :playing="playing"
       :can-start="canStart"
-      intro="准备好后开始，会响起一个和弦。"
       @start="next"
       @replay="replay"
       @next="next"

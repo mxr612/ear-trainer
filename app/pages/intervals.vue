@@ -79,7 +79,7 @@ useHotkeys((e) => {
 
 <template>
   <div class="space-y-6">
-    <PageHeader :icon="ArrowUpDown" eyebrow="Intervals" title="音程听辨" description="先后（或同时）响起两个音，判断它们之间的音程。" />
+    <PageHeader :icon="ArrowUpDown" eyebrow="Intervals" title="音程听辨" />
 
     <SettingsPanel v-model:open="showSettings" :summary="summary">
       <SettingRow label="快速选择">
@@ -118,7 +118,6 @@ useHotkeys((e) => {
       :wrong-count="wrongPicks.length"
       :playing="playing"
       :can-start="canStart"
-      intro="准备好后开始，会先后响起两个音。"
       @start="next"
       @replay="replay"
       @next="next"

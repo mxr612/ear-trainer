@@ -13,7 +13,6 @@ defineProps<{
   wrongCount: number;
   playing: boolean;
   canStart: boolean;
-  intro: string;
 }>();
 
 const emit = defineEmits<{ start: []; replay: []; next: [] }>();
@@ -46,7 +45,7 @@ const emit = defineEmits<{ start: []; replay: []; next: [] }>();
 
     <div class="mt-7 flex min-h-20 flex-col items-center justify-center">
       <Transition name="pop" mode="out-in">
-        <p v-if="!started" key="intro" class="max-w-sm text-muted">{{ intro }}</p>
+        <div v-if="!started" key="intro" />
         <div v-else-if="solved" key="ok">
           <div class="text-3xl font-semibold tracking-tight text-good">{{ solved }}</div>
           <div v-if="detail" class="num mt-1.5 text-sm text-muted">{{ detail }}</div>

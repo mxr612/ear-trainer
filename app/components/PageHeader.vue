@@ -6,7 +6,6 @@ defineProps<{
   /** Small English label above the title. */
   eyebrow: string;
   title: string;
-  description: string;
 }>();
 
 const route = useRoute();
@@ -24,7 +23,6 @@ const tone = computed(() => moduleOf(route.path)?.tone ?? "tone-blue");
       <div>
         <div class="text-xs font-medium tracking-wider text-muted uppercase">{{ eyebrow }}</div>
         <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{{ title }}</h1>
-        <p class="mt-1 max-w-xl text-sm text-muted">{{ description }}</p>
       </div>
     </div>
     <div class="flex items-center gap-2">

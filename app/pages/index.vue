@@ -45,7 +45,6 @@ const greeting = computed(() => {
       <div class="relative max-w-md">
         <p class="text-sm font-medium opacity-80">{{ greeting }}</p>
         <h1 class="mt-4 text-4xl leading-tight font-semibold tracking-tight sm:text-5xl">每天十分钟<br />练出一对好耳朵</h1>
-        <p class="mt-4 max-w-sm opacity-80">音程、和弦、旋律听写与视唱。无需注册，记录只保存在你自己的浏览器里。</p>
         <div class="mt-8 flex flex-wrap items-center gap-3">
           <NuxtLink to="/intervals" class="btn btn-lg bg-tone-ink text-tone hover:opacity-90">开始练习 <ArrowRight class="size-4" /></NuxtLink>
           <NuxtLink to="/sight-singing" class="btn btn-lg bg-black/10 text-tone-ink hover:bg-black/20">试试视唱</NuxtLink>
@@ -100,8 +99,7 @@ const greeting = computed(() => {
           </template>
         </div>
       </div>
-      <h3 class="relative mt-5 text-xl font-semibold tracking-tight">{{ m.title }}</h3>
-      <p class="relative mt-1 max-w-[15rem] flex-1 text-sm opacity-80">{{ m.desc }}</p>
+      <h3 class="relative mt-auto pt-8 text-xl font-semibold tracking-tight">{{ m.title }}</h3>
       <div class="relative mt-4 flex gap-2 text-xs">
         <span class="rounded-full bg-black/10 px-3 py-1">已练 <b class="num">{{ m.state.value.total }}</b></span>
         <span class="rounded-full bg-black/10 px-3 py-1">正确率 <b class="num">{{ m.accuracy.value === null ? "—" : `${m.accuracy.value}%` }}</b></span>

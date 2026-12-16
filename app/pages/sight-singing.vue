@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Mic, MicOff, Play, Music2, SkipForward, ArrowRight, RotateCcw, Headphones } from "@lucide/vue";
+import { Mic, MicOff, Play, Music2, SkipForward, ArrowRight, RotateCcw } from "@lucide/vue";
 
 useHead({ title: "视唱 · 练耳" });
 
@@ -224,9 +224,9 @@ useHotkeys((e) => {
 
 <template>
   <div class="space-y-6">
-    <PageHeader :icon="Mic" eyebrow="Sight-singing" title="视唱" description="看谱演唱。听好主音后开始，唱准当前音并保持片刻，就会进入下一个音。" />
+    <PageHeader :icon="Mic" eyebrow="Sight-singing" title="视唱" />
 
-    <SettingsPanel v-model:open="showSettings" :summary="summary" :note="phase === 'ready' || phase === 'singing' ? '调、长度的修改会从下一条旋律开始生效。' : undefined">
+    <SettingsPanel v-model:open="showSettings" :summary="summary">
       <SettingRow label="调">
         <ChipGroup v-model="settings.key" :options="KEYS.map((k) => ({ value: k.id, label: `${k.name} 大调` }))" />
       </SettingRow>
@@ -259,16 +259,11 @@ useHotkeys((e) => {
 
           <!-- Idle -->
           <div v-if="phase === 'idle'" class="flex flex-col items-center gap-3 py-2 text-center">
-            <p class="flex min-h-10 flex-wrap items-center justify-center gap-x-2 text-sm text-muted">
-              <span class="inline-flex items-center gap-1.5 font-medium text-ink"><Headphones class="size-4" />建议戴耳机</span>
-              麦克风音频只在浏览器里处理，不会上传。
-            </p>
             <button class="btn btn-primary btn-lg" @click="newMelody"><Play class="size-4" />来一条旋律<span class="kbd ml-1 hidden sm:inline-flex">↵</span></button>
           </div>
 
           <!-- Ready -->
           <div v-else-if="phase === 'ready'" class="flex flex-col items-center gap-3 py-2 text-center">
-            <p class="flex min-h-10 items-center text-sm text-muted">先听一下主音，心里找好 do 的位置，然后开始。</p>
             <button class="btn btn-primary btn-lg" @click="startSinging">
               <Mic class="size-4" />开始演唱<span class="kbd ml-1 hidden sm:inline-flex">↵</span>
             </button>

@@ -94,7 +94,6 @@ watch(lastNote, () => {
 
           <div class="mt-5">
             <ToggleSwitch v-model="thru" label="用网页钢琴发声" />
-            <p class="mt-1.5 pl-12.5 text-xs text-muted">键盘自带音源时可以关闭。</p>
           </div>
 
           <div class="mt-5 flex items-center justify-between rounded-2xl bg-canvas px-4 py-3">
@@ -103,7 +102,6 @@ watch(lastNote, () => {
               {{ lastNote === null ? "—" : midiToName(lastNote) }}
             </span>
           </div>
-          <p class="mt-3 text-xs text-muted">在「旋律听写」中可以直接用键盘弹出答案。</p>
 
           <button class="btn btn-ghost mt-4 w-full" @click="midi.disable()"><Unplug class="size-4" />停用 MIDI</button>
         </template>

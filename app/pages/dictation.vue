@@ -171,9 +171,9 @@ useHotkeys((e) => {
 
 <template>
   <div class="space-y-6">
-    <PageHeader :icon="PenLine" eyebrow="Dictation" title="旋律听写" description="先听主和弦定调，再听一段短旋律，在下方键盘上把它弹出来。" />
+    <PageHeader :icon="PenLine" eyebrow="Dictation" title="旋律听写" />
 
-    <SettingsPanel v-model:open="showSettings" :summary="summary" :note="round && !checked ? '修改的设置会从下一段旋律开始生效。' : undefined">
+    <SettingsPanel v-model:open="showSettings" :summary="summary">
       <SettingRow label="调">
         <ChipGroup v-model="settings.key" :options="KEYS.map((k) => ({ value: k.id, label: `${k.name} 大调` }))" />
       </SettingRow>
@@ -199,7 +199,7 @@ useHotkeys((e) => {
       <div class="space-y-5 p-5 sm:p-6">
         <div class="flex flex-wrap items-center gap-2">
           <span class="pill"><span class="size-1.5 rounded-full" :class="playing ? 'bg-accent' : 'bg-line-strong'" />{{ key.name }} 大调 · {{ total }} 个音</span>
-          <span v-if="midiConnected" class="pill text-good" title="可以直接用 MIDI 键盘弹奏输入"><span class="size-1.5 rounded-full bg-good" />MIDI</span>
+          <span v-if="midiConnected" class="pill text-good"><span class="size-1.5 rounded-full bg-good" />MIDI</span>
           <div class="ml-auto flex gap-2">
             <button class="btn btn-ghost px-3" title="播放主和弦与旋律" :disabled="!round" @click="replay(true)"><Music2 class="size-4" /><span class="hidden sm:inline">主和弦</span></button>
             <button class="btn btn-secondary px-3" :disabled="!round" @click="replay(false)"><RotateCw class="size-4" />重听<span class="kbd ml-1 hidden sm:inline-flex">空格</span></button>
@@ -207,7 +207,7 @@ useHotkeys((e) => {
         </div>
 
         <div>
-          <div class="label mb-2">{{ !round ? `先响起主和弦，随后是一段 ${total} 个音的旋律` : checked ? "你的答案" : "你的输入" }}</div>
+          <div class="label mb-2">{{ checked ? "你的答案" : "你的输入" }}</div>
           <StaffView :abc="inputAbc" :marks="round ? inputMarks : ghostMarks" />
           <div class="mt-3 flex items-center justify-center gap-1.5">
             <span
