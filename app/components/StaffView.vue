@@ -1,5 +1,12 @@
 <script setup lang="ts">
 
+/**
+ * Height of one staff row at scale 1 for the widest note range the exercises generate
+ * (a fourth below the tonic to an octave above), measured across all keys; lyrics add a line.
+ */
+const ROW_PX = 88;
+const LYRIC_PX = 24;
+
 const props = defineProps<{
   abc: string;
   /** note index -> highlight */
@@ -9,6 +16,13 @@ const props = defineProps<{
 
 const el = ref<HTMLDivElement>();
 let lib: typeof import("abcjs") | null = null;
+
+/**
+ * The rendered height depends on the notes (ledger lines, lyrics), and abcjs loads lazily.
+ * Reserve an estimate up front and never shrink afterwards, so content below doesn't jump.
+ */
+const reserve = () => Math.round((props.scale ?? 1.4) * (ROW_PX + (/\nw:/.test(props.abc) ? LYRIC_PX : 0)));
+const minHeight = ref(reserve());
 
 function applyMarks() {
   if (!el.value) return;
@@ -41,6 +55,8 @@ async function render() {
     paddingright: 0,
   });
   applyMarks();
+  const h = Math.ceil(el.value.querySelector("svg")?.getBoundingClientRect().height ?? 0);
+  if (h > minHeight.value) minHeight.value = h;
 }
 
 let lastWidth = 0;
@@ -50,9 +66,14 @@ let observer: ResizeObserver | null = null;
 onMounted(() => {
   render();
   observer = new ResizeObserver(() => {
-    if (!el.value || Math.abs(el.value.clientWidth - lastWidth) < 8) return;
+    // Skip the observer's initial call and sub-pixel jitter.
+    if (!el.value || !lastWidth || Math.abs(el.value.clientWidth - lastWidth) < 8) return;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(render, 120);
+    resizeTimer = setTimeout(() => {
+      // Width changed: the old height no longer applies.
+      minHeight.value = reserve();
+      render();
+    }, 120);
   });
   observer.observe(el.value!);
 });
@@ -65,5 +86,5 @@ watch(() => props.marks, applyMarks, { deep: true });
 </script>
 
 <template>
-  <div ref="el" class="staff w-full" />
+  <div ref="el" class="staff w-full" :style="{ minHeight: `${minHeight}px` }" />
 </template>

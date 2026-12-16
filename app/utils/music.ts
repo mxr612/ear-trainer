@@ -235,8 +235,9 @@ export function melodyToAbc(notes: number[], key: KeyDef, opts: AbcOptions = {})
     if ((i + 1) % perBar === 0 && i < tokens.length - 1) body.push("|");
   });
   let abc = `X:1\n%%stretchlast 1\nL:1/4\nK:${key.abc}\n${body.join(" ")} |]`;
-  if (opts.solfege && notes.length) {
-    const syl = notes.map((n) => SOLFEGE[scaleDegree(n, key)] ?? "*");
+  if (opts.solfege && tokens.length) {
+    // Placeholders get a dot so the lyric line (and the staff height) is the same before and after.
+    const syl = [...notes.map((n) => SOLFEGE[scaleDegree(n, key)] ?? "*"), ...Array(opts.placeholders ?? 0).fill("·")];
     abc += `\nw: ${syl.join(" ")}`;
   }
   return abc;
