@@ -19,7 +19,7 @@ const showSettings = ref(false);
 const stats = useStats("sing");
 const extra = useLocalState("sing.extra", { sumCents: 0, notes: 0 });
 
-const { play, preload, status } = usePiano();
+const { play, preload } = usePiano();
 onMounted(preload);
 
 type Phase = "idle" | "ready" | "singing" | "done";
@@ -129,8 +129,7 @@ function skip() {
 
 /** Tonic chord arpeggio, then the tonic. */
 function playTonic() {
-  if (!round.value) return;
-  const t = tonicMidi(round.value.key);
+  const t = tonicMidi(shownKey.value);
   play([
     { midi: t, offset: 0, duration: 0.5 },
     { midi: t + 4, offset: 0.35, duration: 0.5 },
@@ -149,12 +148,20 @@ function playMelody() {
 
 // ----- Display -----
 
-const abc = computed(() => (round.value ? melodyToAbc(round.value.melody, round.value.key, { solfege: settings.value.solfege }) : ""));
+const shownKey = computed(() => round.value?.key ?? keyById(settings.value.key));
+const shownLength = computed(() => round.value?.melody.length ?? settings.value.length);
+/** Before the first melody the staff shows empty slots, so the card keeps its shape. */
+const abc = computed(() =>
+  round.value
+    ? melodyToAbc(round.value.melody, round.value.key, { solfege: settings.value.solfege })
+    : melodyToAbc([], shownKey.value, { solfege: settings.value.solfege, placeholders: shownLength.value }),
+);
 
 const marks = computed(() => {
   const m: Record<number, NoteMark> = {};
   results.value.forEach((r, i) => (m[i] = r.hit ? "good" : "bad"));
   if (phase.value === "singing") m[idx.value] = "current";
+  if (!round.value) for (let i = 0; i < shownLength.value; i++) m[i] = "ghost";
   return m;
 });
 
@@ -236,23 +243,13 @@ useHotkeys((e) => {
     </SettingsPanel>
 
     <section class="card overflow-hidden" :class="phase === 'singing' && 'is-live'">
-      <!-- Idle -->
-      <div v-if="phase === 'idle'" class="flex min-h-64 flex-col items-center justify-center px-6 py-10 text-center">
-        <button class="rounded-full" aria-label="来一条旋律" @click="newMelody">
-          <SoundOrb :size="112"><Mic class="size-8" /></SoundOrb>
-        </button>
-        <p class="mt-7 flex items-center gap-2 font-medium"><Headphones class="size-4 text-accent" />建议戴耳机练习</p>
-        <p class="mt-1.5 mb-6 max-w-sm text-sm text-muted">需要使用麦克风检测音高，音频只在你的浏览器里处理，不会上传。</p>
-        <button class="btn btn-primary btn-lg" @click="newMelody"><Play class="size-4" />来一条旋律<span class="kbd ml-1 hidden sm:inline-flex">↵</span></button>
-      </div>
-
-      <template v-else-if="round">
+      <!-- Idle shares the ready layout (pill row, staff with empty slots, one action block) so starting doesn't jump. -->
         <div class="space-y-5 p-5 sm:p-6">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="pill">{{ round.key.name }} 大调 · {{ round.melody.length }} 个音</span>
+            <span class="pill">{{ shownKey.name }} 大调 · {{ shownLength }} 个音</span>
             <div class="ml-auto flex gap-2">
-              <button class="btn btn-secondary px-3 py-1.5" :disabled="phase === 'singing'" @click="playFirst"><Play class="size-3.5" />首音</button>
-              <button class="btn btn-secondary px-3 py-1.5" :disabled="phase === 'singing'" @click="playTonic">
+              <button class="btn btn-secondary px-3" :disabled="!round || phase === 'singing'" @click="playFirst"><Play class="size-3.5" />首音</button>
+              <button class="btn btn-secondary px-3" :disabled="phase === 'singing'" @click="playTonic">
                 <Music2 class="size-4" />主音<span class="kbd ml-1 hidden sm:inline-flex">空格</span>
               </button>
             </div>
@@ -260,9 +257,18 @@ useHotkeys((e) => {
 
           <StaffView :abc="abc" :marks="marks" :scale="1.6" />
 
+          <!-- Idle -->
+          <div v-if="phase === 'idle'" class="flex flex-col items-center gap-3 py-2 text-center">
+            <p class="flex min-h-10 flex-wrap items-center justify-center gap-x-2 text-sm text-muted">
+              <span class="inline-flex items-center gap-1.5 font-medium text-ink"><Headphones class="size-4" />建议戴耳机</span>
+              麦克风音频只在浏览器里处理，不会上传。
+            </p>
+            <button class="btn btn-primary btn-lg" @click="newMelody"><Play class="size-4" />来一条旋律<span class="kbd ml-1 hidden sm:inline-flex">↵</span></button>
+          </div>
+
           <!-- Ready -->
-          <div v-if="phase === 'ready'" class="flex flex-col items-center gap-3 py-2 text-center">
-            <p class="text-sm text-muted">先听一下主音，心里找好 do 的位置，然后开始。</p>
+          <div v-else-if="phase === 'ready'" class="flex flex-col items-center gap-3 py-2 text-center">
+            <p class="flex min-h-10 items-center text-sm text-muted">先听一下主音，心里找好 do 的位置，然后开始。</p>
             <button class="btn btn-primary btn-lg" @click="startSinging">
               <Mic class="size-4" />开始演唱<span class="kbd ml-1 hidden sm:inline-flex">↵</span>
             </button>
@@ -357,7 +363,7 @@ useHotkeys((e) => {
                   class="rounded-md px-2 py-1 text-xs tabular-nums"
                   :class="r.hit ? 'bg-good-soft text-good' : 'bg-bad-soft text-bad'"
                 >
-                  {{ SOLFEGE[scaleDegree(round.melody[i]!, round.key)] }}
+                  {{ SOLFEGE[scaleDegree(round!.melody[i]!, round!.key)] }}
                   {{ r.hit ? `${r.cents > 0 ? "+" : ""}${Math.round(r.cents)}` : "跳过" }}
                 </span>
               </div>
@@ -373,8 +379,8 @@ useHotkeys((e) => {
             </div>
           </div>
         </div>
-      </template>
-      <p v-if="status === 'loading'" class="pb-4 text-center text-xs text-muted">正在加载钢琴音色…</p>
+      <!-- Overlaid in the bottom padding so it never pushes content -->
+      <PianoStatus class="pointer-events-none absolute inset-x-0 bottom-1.5 text-center" />
     </section>
 
     <StatsPanel
