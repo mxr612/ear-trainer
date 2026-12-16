@@ -1,3 +1,184 @@
 @import "tailwindcss";
+@import "@fontsource-variable/space-grotesk";
 
-html { background: #f8fafc; color: #0f172a; }
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ================================================================
+   Design tokens — colour-block aesthetic.
+   No outlines, no shadows, no gradients: areas are separated by
+   solid fills and tonal surfaces. Four brand tones, one per module.
+   ================================================================ */
+:root {
+  --canvas: #ffffff;
+  --surface: #f1f3f4;
+  --surface-solid: #f1f3f4;
+  --subtle: #e3e6e8;
+  --line: #dadce0;
+  --line-strong: #bdc1c6;
+  --ink: #202124;
+  --muted: #5f6368;
+
+  --blue: #1a73e8;   --blue-soft: #e8f0fe;   --on-blue: #ffffff;
+  --red: #d93025;    --red-soft: #fce8e6;    --on-red: #ffffff;
+  --yellow: #f9ab00; --yellow-soft: #fef7e0; --on-yellow: #202124;
+  --green: #1e8e3e;  --green-soft: #e6f4ea;  --on-green: #ffffff;
+
+  --accent: var(--blue);
+  --accent-soft: var(--blue-soft);
+  --accent-ink: var(--on-blue);
+  --good: var(--green);
+  --good-soft: var(--green-soft);
+  --good-ink: var(--on-green);
+  --bad: var(--red);
+  --bad-soft: var(--red-soft);
+  --warn: #b06000;
+  --key-white: #ffffff;
+  --key-black: #202124;
+  color-scheme: light;
+}
+
+.dark {
+  --canvas: #131314;
+  --surface: #1f2021;
+  --surface-solid: #1f2021;
+  --subtle: #2d2f31;
+  --line: #3c4043;
+  --line-strong: #5f6368;
+  --ink: #e3e3e3;
+  --muted: #9aa0a6;
+
+  --blue: #8ab4f8;   --blue-soft: #1c2b45;   --on-blue: #062e6f;
+  --red: #f28b82;    --red-soft: #3f1f1d;    --on-red: #601410;
+  --yellow: #fdd663; --yellow-soft: #3b3215; --on-yellow: #3c2f00;
+  --green: #81c995;  --green-soft: #1b3324;  --on-green: #0d3a1e;
+
+  --warn: #fdd663;
+  --key-white: #e3e3e3;
+  --key-black: #131314;
+  color-scheme: dark;
+}
+
+/* Per-module tone, set with .tone-blue / .tone-red / ... */
+.tone-blue { --tone: var(--blue); --tone-soft: var(--blue-soft); --tone-ink: var(--on-blue); }
+.tone-red { --tone: var(--red); --tone-soft: var(--red-soft); --tone-ink: var(--on-red); }
+.tone-yellow { --tone: var(--yellow); --tone-soft: var(--yellow-soft); --tone-ink: var(--on-yellow); }
+.tone-green { --tone: var(--green); --tone-soft: var(--green-soft); --tone-ink: var(--on-green); }
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-solid: var(--surface-solid);
+  --color-subtle: var(--subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-good-ink: var(--good-ink);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-warn: var(--warn);
+  --color-tone: var(--tone);
+  --color-tone-soft: var(--tone-soft);
+  --color-tone-ink: var(--tone-ink);
+  --color-blue: var(--blue);
+  --color-red: var(--red);
+  --color-yellow: var(--yellow);
+  --color-green: var(--green);
+  --font-sans: "Google Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --font-num: "Space Grotesk Variable", ui-monospace, monospace;
+}
+
+html {
+  background: var(--canvas);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: var(--accent-soft); }
+
+/* ================================================================
+   Components
+   ================================================================ */
+@layer components {
+  /* A tonal block. Never outlined. */
+  .card {
+    position: relative;
+    border-radius: 1.75rem;
+    background: var(--surface);
+  }
+
+  .btn {
+    @apply relative inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-colors select-none
+      focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent
+      disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-primary { background: var(--accent); color: var(--accent-ink); }
+  .btn-primary:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+  .btn-secondary { background: var(--accent-soft); color: var(--accent); }
+  .btn-secondary:not(:disabled):hover { background: color-mix(in srgb, var(--accent-soft) 85%, var(--accent)); }
+  .btn-ghost { @apply text-accent hover:bg-accent-soft; }
+  .btn-lg { @apply h-12 px-7 text-base; }
+
+  .chip {
+    @apply inline-flex h-9 items-center gap-1.5 rounded-full bg-subtle px-4 text-sm text-ink transition-colors select-none;
+  }
+  .chip:hover { background: color-mix(in srgb, var(--subtle) 85%, var(--ink)); }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+
+  .kbd {
+    @apply inline-flex min-w-5 items-center justify-center rounded-md px-1 font-num text-[10px] leading-4;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    color: inherit;
+    opacity: 0.75;
+  }
+
+  .label { @apply text-xs font-medium text-muted; }
+
+  .num { @apply font-num tracking-tight tabular-nums; }
+
+  .pill { @apply inline-flex h-7 items-center gap-1.5 rounded-full bg-subtle px-3 text-xs text-muted; }
+}
+
+/* ================================================================
+   Staff (abcjs)
+   ================================================================ */
+.staff svg { color: var(--ink); overflow: visible; }
+.staff .abcjs-note path { transition: fill 0.15s; }
+.staff .note-current path { fill: var(--accent); }
+.staff .note-good path { fill: var(--good); }
+.staff .note-bad path { fill: var(--bad); }
+.staff .note-dim path { fill: var(--muted); opacity: 0.55; }
+.staff .note-ghost path { fill: var(--muted); opacity: 0.18; }
+.staff .note-next path { fill: var(--accent); animation: slot-pulse 1.4s ease-in-out infinite; }
+@keyframes slot-pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.7; } }
+.staff .abcjs-lyric { fill: var(--muted); font-family: var(--font-num); }
+
+/* ================================================================
+   Motion — short, opacity-led
+   ================================================================ */
+.expand-enter-active, .expand-leave-active { transition: opacity 0.15s ease, transform 0.15s ease; }
+.expand-enter-from, .expand-leave-to { opacity: 0; transform: translateY(-4px); }
+
+.pop-enter-active { transition: opacity 0.15s, transform 0.15s; }
+.pop-leave-active { transition: opacity 0.1s; }
+.pop-enter-from { opacity: 0; transform: translateY(4px); }
+.pop-leave-to { opacity: 0; }
+
+.page-enter-active, .page-leave-active { transition: opacity 0.15s ease; }
+.page-enter-from, .page-leave-to { opacity: 0; }
+
+@keyframes shake {
+  20%, 60% { transform: translateX(-4px); }
+  40%, 80% { transform: translateX(4px); }
+}
+.animate-shake { animation: shake 0.35s ease both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
