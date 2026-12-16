@@ -52,8 +52,11 @@ function label(m: number) {
   return props.labels?.[m] ?? (mod(m, 12) === 0 ? midiToName(m) : "");
 }
 
+// Keys held on a connected MIDI keyboard light up too.
+const { held } = useMidi();
+
 function stateOf(m: number) {
-  if (pressed.value === m) return "pressed";
+  if (pressed.value === m || held.has(m)) return "pressed";
   return props.marks?.[m] ?? "none";
 }
 </script>

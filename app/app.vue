@@ -32,6 +32,7 @@ const themeLabel = computed(() => ({ system: "跟随系统", light: "浅色", da
           </NuxtLink>
         </nav>
         <div class="ml-auto" />
+        <MidiButton />
         <button
           class="grid size-10 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink"
           :title="`主题：${themeLabel}`"
