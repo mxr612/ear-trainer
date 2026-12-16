@@ -94,6 +94,8 @@
 }
 
 html {
+  /* Reserve the scrollbar so pages of different lengths don't shift sideways. */
+  scrollbar-gutter: stable;
   background: var(--canvas);
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
