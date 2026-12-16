@@ -48,7 +48,7 @@ const drill = useChoiceDrill<Question>({
   autoNext: () => settings.value.autoNext,
   canStart: () => canStart.value,
 });
-const { question, solved, wrongPicks, next, replay, choose, stateOf, status, playing } = drill;
+const { question, solved, wrongPicks, next, replay, choose, stateOf, playing } = drill;
 
 // The current question may not fit the new settings, so start over when they change.
 watch(() => JSON.stringify([settings.value.enabled, settings.value.style, settings.value.inversions]), () => drill.reset());
@@ -117,7 +117,6 @@ useHotkeys((e) => {
       :wrong-count="wrongPicks.length"
       :playing="playing"
       :can-start="canStart"
-      :status="status"
       intro="准备好后开始，会响起一个和弦。"
       @start="next"
       @replay="replay"
