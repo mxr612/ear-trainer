@@ -20,7 +20,7 @@ const showSettings = ref(false);
 const stats = useStats("dictation");
 const noteStats = useLocalState("dictation.notes", { total: 0, correct: 0 });
 
-const { play, preload, status, playing } = usePiano();
+const { play, preload, playing } = usePiano();
 onMounted(preload);
 
 interface Round {
@@ -118,6 +118,9 @@ const allCorrect = computed(() => checked.value && results.value.every(Boolean))
 const inputAbc = computed(() =>
   melodyToAbc(input.value, key.value, { placeholders: (round.value?.melody.length ?? settings.value.length) - input.value.length }),
 );
+const total = computed(() => round.value?.melody.length ?? settings.value.length);
+/** Before the first round the staff shows only empty answer slots. */
+const ghostMarks = computed(() => Object.fromEntries(Array.from({ length: total.value }, (_, i) => [i, "ghost" as NoteMark])));
 const inputMarks = computed(() => {
   const marks: Record<number, NoteMark> = {};
   if (checked.value) results.value.forEach((ok, i) => (marks[i] = ok ? "good" : "bad"));
@@ -186,61 +189,50 @@ useHotkeys((e) => {
       </SettingRow>
     </SettingsPanel>
 
+    <!--
+      Idle and in-round states share one layout (staff with placeholder slots, progress, action row),
+      and the answer is laid over the keyboard, so nothing below ever moves.
+    -->
     <section class="card overflow-hidden" :class="round && !checked && 'is-live'">
-      <div v-if="!round" class="flex min-h-72 flex-col items-center justify-center px-6 py-10 text-center">
-        <button class="rounded-full" aria-label="开始练习" @click="next">
-          <SoundOrb :size="112"><Play class="size-8 translate-x-0.5" fill="currentColor" /></SoundOrb>
-        </button>
-        <p class="mt-7 max-w-sm text-muted">先响起主和弦，随后是一段 {{ settings.length }} 个音的旋律。</p>
-        <p class="mt-2 text-xs text-muted">点击声球或按 <span class="kbd">空格</span> 开始</p>
-        <p v-if="status === 'loading'" class="mt-5 text-xs text-muted">正在加载钢琴音色…</p>
-      </div>
-
-      <div v-else class="space-y-5 p-5 sm:p-6">
+      <!-- Sits in the top padding so it never pushes content -->
+      <PianoStatus class="pointer-events-none absolute inset-x-0 top-1 text-center" />
+      <div class="space-y-5 p-5 sm:p-6">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="pill"><span class="size-1.5 rounded-full" :class="playing ? 'bg-accent' : 'bg-line-strong'" />{{ round.key.name }} 大调 · {{ round.melody.length }} 个音</span>
+          <span class="pill"><span class="size-1.5 rounded-full" :class="playing ? 'bg-accent' : 'bg-line-strong'" />{{ key.name }} 大调 · {{ total }} 个音</span>
+          <span v-if="midiConnected" class="pill text-good" title="可以直接用 MIDI 键盘弹奏输入"><span class="size-1.5 rounded-full bg-good" />MIDI</span>
           <div class="ml-auto flex gap-2">
-            <button class="btn btn-ghost px-3 py-1.5" title="播放主和弦与旋律" @click="replay(true)"><Music2 class="size-4" /><span class="hidden sm:inline">主和弦</span></button>
-            <button class="btn btn-secondary px-3 py-1.5" @click="replay(false)"><RotateCw class="size-4" />重听<span class="kbd ml-1 hidden sm:inline-flex">空格</span></button>
+            <button class="btn btn-ghost px-3" title="播放主和弦与旋律" :disabled="!round" @click="replay(true)"><Music2 class="size-4" /><span class="hidden sm:inline">主和弦</span></button>
+            <button class="btn btn-secondary px-3" :disabled="!round" @click="replay(false)"><RotateCw class="size-4" />重听<span class="kbd ml-1 hidden sm:inline-flex">空格</span></button>
           </div>
         </div>
 
         <div>
-          <div class="label mb-2">{{ checked ? "你的答案" : "你的输入" }}</div>
-          <StaffView :abc="inputAbc" :marks="inputMarks" />
+          <div class="label mb-2">{{ !round ? `先响起主和弦，随后是一段 ${total} 个音的旋律` : checked ? "你的答案" : "你的输入" }}</div>
+          <StaffView :abc="inputAbc" :marks="round ? inputMarks : ghostMarks" />
           <div class="mt-3 flex items-center justify-center gap-1.5">
             <span
-              v-for="i in round.melody.length"
+              v-for="i in total"
               :key="i"
               class="h-1.5 w-8 rounded-full transition-colors"
               :class="
                 checked ? (results[i - 1] ? 'bg-good' : 'bg-bad')
-                : i <= input.length ? 'bg-accent' : 'bg-canvas'
+                : round && i <= input.length ? 'bg-accent' : 'bg-canvas'
               "
             />
           </div>
         </div>
 
-        <Transition name="expand">
-          <div v-if="checked" class="rounded-2xl p-5" :class="allCorrect ? 'bg-good-soft' : 'bg-canvas'">
-            <div class="mb-2 flex items-center justify-between">
-              <div class="label" :class="allCorrect && '!text-good'">
-                {{ allCorrect ? "全部正确！" : `正确答案 · 对了 ${results.filter(Boolean).length} / ${results.length}` }}
-              </div>
-              <button class="btn btn-ghost -my-1 px-2 py-1 text-xs" @click="replay(false)"><Play class="size-3.5" />播放</button>
-            </div>
-            <StaffView v-if="!allCorrect" :abc="answerAbc" />
-          </div>
-        </Transition>
-
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex gap-2">
-            <button class="btn btn-ghost px-3" :disabled="checked || input.length <= given" @click="undo">
+            <button class="btn btn-ghost px-3" :disabled="!round || checked || input.length <= given" @click="undo">
               <Delete class="size-4" />撤销<span class="kbd ml-1 hidden sm:inline-flex">⌫</span>
             </button>
-            <button class="btn btn-ghost px-3" :disabled="checked || input.length <= given" @click="clear">清空</button>
+            <button class="btn btn-ghost px-3" :disabled="!round || checked || input.length <= given" @click="clear">清空</button>
           </div>
-          <button v-if="!checked" class="btn btn-primary" :disabled="!full" @click="submit">
+          <button v-if="!round" class="btn btn-primary" @click="next">
+            <Play class="size-4" />开始<span class="kbd ml-1 hidden sm:inline-flex">空格</span>
+          </button>
+          <button v-else-if="!checked" class="btn btn-primary" :disabled="!full" @click="submit">
             <Check class="size-4" />提交<span class="kbd ml-1 hidden sm:inline-flex">↵</span>
           </button>
           <button v-else class="btn btn-primary" @click="next">
@@ -249,11 +241,24 @@ useHotkeys((e) => {
         </div>
       </div>
 
-      <div class="px-3 pb-3 sm:px-5 sm:pb-5">
-        <p v-if="midiConnected" class="mb-2 flex items-center justify-center gap-1.5 text-xs text-good">
-          <span class="size-1.5 rounded-full bg-good" />MIDI 键盘已连接，可以直接弹奏输入
-        </p>
+      <div class="relative px-3 pb-3 sm:px-5 sm:pb-5">
         <PianoKeyboard :low="low" :high="high" :marks="keyMarks" :labels="keyLabels" @press="press" />
+        <Transition name="fade">
+          <div
+            v-if="checked && round"
+            class="absolute inset-x-3 top-0 bottom-3 z-10 flex flex-col overflow-auto rounded-b-xl p-4 sm:inset-x-5 sm:bottom-5"
+            :class="allCorrect ? 'bg-good-soft' : 'bg-canvas'"
+          >
+            <div class="flex items-center justify-between">
+              <div class="label" :class="allCorrect && '!text-good'">
+                {{ allCorrect ? "全部正确！" : `正确答案 · 对了 ${results.filter(Boolean).length} / ${results.length}` }}
+              </div>
+              <button class="btn btn-ghost -my-1 h-8 px-3 text-xs" @click="replay(false)"><Play class="size-3.5" />播放</button>
+            </div>
+            <StaffView v-if="!allCorrect" :abc="answerAbc" :scale="1.15" class="mt-1" />
+            <div v-else class="grid flex-1 place-items-center text-good"><Check class="size-12" :stroke-width="2.5" /></div>
+          </div>
+        </Transition>
       </div>
     </section>
 

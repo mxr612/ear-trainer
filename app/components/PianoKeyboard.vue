@@ -63,7 +63,7 @@ function stateOf(m: number) {
 
 <template>
   <div class="keyboard" :class="disabled && 'pointer-events-none opacity-60'">
-    <div class="relative h-36 touch-none select-none sm:h-48" @pointerup="up" @pointerleave="up">
+    <div class="relative h-44 touch-none select-none sm:h-48" @pointerup="up" @pointerleave="up">
       <div class="flex h-full gap-1">
         <button
           v-for="m in whites"
