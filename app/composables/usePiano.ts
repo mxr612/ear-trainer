@@ -7,16 +7,15 @@ let ctx: AudioContext | null = null;
 let piano: Smplr | null = null;
 let loading: Promise<void> | null = null;
 const status = ref<Status>("idle");
+/** True while a phrase is sounding; drives the visualisers. */
+const playing = ref(false);
+let playingTimer: ReturnType<typeof setTimeout> | undefined;
 const activeNodes = new Set<OscillatorNode>();
 
 const LOAD_TIMEOUT_MS = 15000;
 const VELOCITY = 85;
 // C3..G5 — the range used by the exercises (plus a little margin).
 const NOTE_RANGE = Array.from({ length: 36 }, (_, i) => 46 + i);
-
-function midiToFreq(midi: number) {
-  return 440 * 2 ** ((midi - 69) / 12);
-}
 
 /** Simple triangle-wave tone, used when the piano samples fail to load. */
 function synthNote(midi: number, time: number, duration: number) {
@@ -36,6 +35,33 @@ function synthNote(midi: number, time: number, duration: number) {
   activeNodes.add(osc);
   osc.onended = () => activeNodes.delete(osc);
 }
+
+/** Sustained synth note for live playing; returns a release function. */
+function synthHold(midi: number, velocity: number): () => void {
+  const c = ctx!;
+  const osc = c.createOscillator();
+  const gain = c.createGain();
+  const peak = 0.08 + 0.25 * (velocity / 127);
+  const t = c.currentTime;
+  osc.type = "triangle";
+  osc.frequency.value = midiToFreq(midi);
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(peak, t + 0.01);
+  gain.gain.exponentialRampToValueAtTime(peak * 0.4, t + 0.4);
+  osc.connect(gain).connect(c.destination);
+  osc.start(t);
+  return () => {
+    const now = c.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    osc.stop(now + 0.35);
+  };
+}
+
+/** Notes currently held down via noteOn (e.g. from a MIDI keyboard) -> release function. */
+const liveNotes = new Map<number, () => void>();
+const heldDown = new Set<number>();
 
 export interface ScheduledNote {
   midi: number;
@@ -87,10 +113,15 @@ export function usePiano() {
     activeNodes.clear();
   }
 
-  async function play(notes: ScheduledNote[]) {
+  /** Play a phrase. By default anything still sounding is cut off first. */
+  async function play(notes: ScheduledNote[], { exclusive = true } = {}) {
     await ensure();
-    stop();
+    if (exclusive) stop();
     const t0 = ctx!.currentTime + 0.05;
+    const end = Math.max(...notes.map((n) => n.offset + n.duration));
+    playing.value = true;
+    clearTimeout(playingTimer);
+    playingTimer = setTimeout(() => (playing.value = false), end * 1000 + 50);
     for (const n of notes) {
       const time = t0 + n.offset;
       if (piano) piano.start({ note: n.midi, time, duration: n.duration, velocity: VELOCITY });
@@ -98,5 +129,27 @@ export function usePiano() {
     }
   }
 
-  return { status: readonly(status), preload, ensure, play, stop };
+  /** Start a sustained note that rings until noteOff (for live playing). */
+  async function noteOn(midi: number, velocity = VELOCITY) {
+    heldDown.add(midi);
+    liveNotes.get(midi)?.();
+    liveNotes.delete(midi);
+    await ensure();
+    // The key may already have been released while the samples were loading.
+    if (!heldDown.has(midi)) return;
+    if (piano) {
+      const handle = piano.start({ note: midi, velocity });
+      liveNotes.set(midi, () => handle.stop());
+    } else {
+      liveNotes.set(midi, synthHold(midi, velocity));
+    }
+  }
+
+  function noteOff(midi: number) {
+    heldDown.delete(midi);
+    liveNotes.get(midi)?.();
+    liveNotes.delete(midi);
+  }
+
+  return { status: readonly(status), playing: readonly(playing), preload, ensure, play, stop, noteOn, noteOff };
 }
