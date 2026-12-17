@@ -1,4 +1,5 @@
 import tailwindcss from "@tailwindcss/vite";
+import { logoSvg } from "./app/utils/logo";
 
 // Applied before first paint so the page never flashes the wrong theme.
 const themeScript = `(function(){try{var m=localStorage.getItem("theme")||"system";if(m==="dark"||(m==="system"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}})()`;
@@ -28,7 +29,7 @@ export default defineNuxtConfig({
           rel: "icon",
           type: "image/svg+xml",
           href: "data:image/svg+xml," + encodeURIComponent(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#161616"/><path transform="translate(2 2) scale(.83)" fill="#fff" d="M10 4.5v9.6a3.5 3.5 0 1 0 2 3.15V8.2l6-1.6v5.5a3.5 3.5 0 1 0 2 3.15V2.5z"/></svg>',
+            logoSvg({ blue: "#1a73e8", red: "#d93025", yellow: "#f9ab00", green: "#1e8e3e" }),
           ),
         },
       ],

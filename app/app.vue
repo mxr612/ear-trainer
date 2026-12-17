@@ -13,10 +13,7 @@ const themeLabel = computed(() => ({ system: "跟随系统", light: "浅色", da
     <header class="sticky top-0 z-40 bg-canvas">
       <div class="mx-auto flex h-16 max-w-5xl items-center gap-1 px-4">
         <NuxtLink to="/" class="mr-5 flex items-center gap-2.5" aria-label="练耳首页">
-          <!-- Four-colour block mark -->
-          <span class="grid size-7 grid-cols-2 grid-rows-2 overflow-hidden rounded-lg" aria-hidden="true">
-            <span class="bg-blue" /><span class="bg-red" /><span class="bg-yellow" /><span class="bg-green" />
-          </span>
+          <AppLogo class="size-7" />
           <span class="text-lg font-semibold tracking-tight">练耳</span>
         </NuxtLink>
         <nav class="hidden items-center gap-1 sm:flex">
@@ -58,9 +55,7 @@ const themeLabel = computed(() => ({ system: "跟随系统", light: "浅色", da
     </main>
 
     <footer class="mx-auto hidden max-w-5xl items-center justify-between px-4 pt-4 pb-10 text-xs text-muted sm:flex">
-      <span class="flex gap-0.5" aria-hidden="true">
-          <span class="size-1.5 rounded-full bg-blue" /><span class="size-1.5 rounded-full bg-red" /><span class="size-1.5 rounded-full bg-yellow" /><span class="size-1.5 rounded-full bg-green" />
-        </span>
+      <AppLogo class="size-4" />
       <a href="https://github.com/mxr612/ear-trainer" target="_blank" rel="noopener" class="transition-colors hover:text-ink">GitHub ↗</a>
     </footer>
 
