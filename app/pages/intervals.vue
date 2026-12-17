@@ -136,16 +136,5 @@ useHotkeys((e) => {
         />
       </template>
     </ChoiceDrill>
-
-    <StatsPanel
-      :figures="[
-        { label: '正确率', value: stats.accuracy.value === null ? '—' : `${stats.accuracy.value}%` },
-        { label: '已答', value: stats.state.value.total },
-        { label: '最佳连对', value: stats.state.value.bestStreak },
-      ]"
-      :rows="INTERVALS.map((i) => ({ label: i.name, value: stats.accuracyOf(String(i.semitones)), count: stats.countOf(String(i.semitones)) }))"
-      rows-title="各音程正确率"
-      @reset="stats.reset()"
-    />
   </div>
 </template>

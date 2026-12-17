@@ -128,16 +128,5 @@ useHotkeys((e) => {
         <ChordStack v-if="question" class="mt-2.5" :chord="question.chord" :inversion="question.inversion" />
       </template>
     </ChoiceDrill>
-
-    <StatsPanel
-      :figures="[
-        { label: '正确率', value: stats.accuracy.value === null ? '—' : `${stats.accuracy.value}%` },
-        { label: '已答', value: stats.state.value.total },
-        { label: '最佳连对', value: stats.state.value.bestStreak },
-      ]"
-      :rows="CHORDS.map((c) => ({ label: c.name.replace('和弦', ''), value: stats.accuracyOf(c.id), count: stats.countOf(c.id) }))"
-      rows-title="各和弦正确率"
-      @reset="stats.reset()"
-    />
   </div>
 </template>

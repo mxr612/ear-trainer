@@ -211,12 +211,7 @@ const summary = computed(
     `${keyById(settings.value.key).name} 大调 · ${settings.value.length} 个音 · 容差 ±${settings.value.tolerance} 音分${settings.value.foldOctave ? " · 不限八度" : ""}`,
 );
 
-const avgDeviation = computed(() => (extra.value.notes ? `${Math.round(extra.value.sumCents / extra.value.notes)}¢` : "—"));
 
-function resetAll() {
-  stats.reset();
-  extra.value = { sumCents: 0, notes: 0 };
-}
 
 useHotkeys((e) => {
   if (e.key === "Enter") {
@@ -355,17 +350,6 @@ useHotkeys((e) => {
         <NextButton v-else hotkey="↵" @click="newMelody">下一条<ArrowRight class="size-4" /></NextButton>
       </template>
     </PracticeCard>
-
-    <StatsPanel
-      :figures="[
-        { label: '完整唱准率', value: stats.accuracy.value === null ? '—' : `${stats.accuracy.value}%` },
-        { label: '平均偏差', value: avgDeviation },
-        { label: '已唱', value: stats.state.value.total },
-      ]"
-      :rows="KEYS.map((k) => ({ label: `${k.name} 大调`, value: stats.accuracyOf(k.id), count: stats.countOf(k.id) }))"
-      rows-title="各调完整唱准率"
-      @reset="resetAll"
-    />
   </div>
 </template>
 

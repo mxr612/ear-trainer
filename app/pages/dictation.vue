@@ -151,14 +151,7 @@ const summary = computed(() => {
   return `${keyById(settings.value.key).name} 大调 · ${settings.value.length} 个音 · 速度${t}${settings.value.firstGiven ? " · 给出首音" : ""}`;
 });
 
-const noteAccuracyValue = computed(() =>
-  noteStats.value.total ? Math.round((noteStats.value.correct / noteStats.value.total) * 100) : null,
-);
 
-function resetAll() {
-  stats.reset();
-  noteStats.value = { total: 0, correct: 0 };
-}
 
 useHotkeys((e) => {
   if (e.key === " ") {
@@ -241,16 +234,5 @@ useHotkeys((e) => {
         </div>
       </template>
     </PracticeCard>
-
-    <StatsPanel
-      :figures="[
-        { label: '音符正确率', value: noteAccuracyValue === null ? '—' : `${noteAccuracyValue}%` },
-        { label: '全对率', value: stats.accuracy.value === null ? '—' : `${stats.accuracy.value}%` },
-        { label: '已完成', value: stats.state.value.total },
-      ]"
-      :rows="KEYS.map((k) => ({ label: `${k.name} 大调`, value: stats.accuracyOf(k.id), count: stats.countOf(k.id) }))"
-      rows-title="各调全对率"
-      @reset="resetAll"
-    />
   </div>
 </template>

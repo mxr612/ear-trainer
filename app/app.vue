@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Sun, Moon, Monitor } from "@lucide/vue";
+import { Sun, Moon, Monitor, ChartNoAxesColumn } from "@lucide/vue";
 
 const { mode, cycle } = useColorMode();
 const route = useRoute();
@@ -32,6 +32,15 @@ const themeLabel = computed(() => ({ system: "跟随系统", light: "浅色", da
           </NuxtLink>
         </nav>
         <div class="ml-auto" />
+        <NuxtLink
+          to="/records"
+          class="grid size-10 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink"
+          active-class="!bg-surface !text-ink"
+          title="记录"
+          aria-label="记录"
+        >
+          <ChartNoAxesColumn class="size-5" />
+        </NuxtLink>
         <MidiButton />
         <button
           class="grid size-10 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink"
