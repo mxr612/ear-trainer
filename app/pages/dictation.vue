@@ -15,6 +15,8 @@ const settings = useLocalState("dictation.settings", {
   tempo: "mid" as (typeof TEMPOS)[number]["value"],
   firstGiven: true,
   cadence: true,
+  /** Times the melody is played, the first one included. */
+  plays: 3,
 });
 const showSettings = ref(false);
 const stats = useStats("dictation");
@@ -32,6 +34,8 @@ interface Round {
 const round = shallowRef<Round | null>(null);
 const input = ref<number[]>([]);
 const checked = ref(false);
+/** Plays of the melody left in this round. */
+const playsLeft = ref(0);
 /** idle → input → checked → (next) input … */
 const phase = computed(() => (!round.value ? "idle" : checked.value ? "checked" : "input"));
 const session = reactive({ total: 0, perfect: 0 });
@@ -55,8 +59,21 @@ function phrase(r: Round, withCadence: boolean) {
   return notes;
 }
 
-function replay(withCadence = round.value?.cadence ?? false) {
-  if (round.value) play(phrase(round.value, withCadence));
+/** Plays the melody again, using up one of the round's plays (free once checked). */
+function replay() {
+  if (!round.value || playing.value) return;
+  if (!checked.value) {
+    if (playsLeft.value <= 0) return;
+    playsLeft.value--;
+  }
+  play(phrase(round.value, false));
+}
+
+/** Tonic chord on its own, as a reference that can be heard any time. */
+function playCadence() {
+  if (!round.value) return;
+  const t0 = tonicMidi(round.value.key);
+  play([0, 4, 7].map((i) => ({ midi: t0 + i - 12, offset: 0, duration: 1.1 })));
 }
 
 function next() {
@@ -73,6 +90,7 @@ function next() {
   round.value = r;
   checked.value = false;
   input.value = settings.value.firstGiven ? [r.melody[0]!] : [];
+  playsLeft.value = settings.value.plays - 1;
   play(phrase(r, r.cadence));
 }
 
@@ -81,9 +99,12 @@ function addNote(midi: number) {
   if (input.value.length < round.value.melody.length) input.value.push(midi);
 }
 
-/** On-screen keyboard: sound the note, then record it. */
+/**
+ * On-screen keyboard. While answering the keys are silent, so the melody can't be
+ * found by trying notes against it; before and after a round they sound normally.
+ */
 function press(midi: number) {
-  play([{ midi, offset: 0, duration: 0.8 }], { exclusive: false });
+  if (phase.value !== "input") play([{ midi, offset: 0, duration: 0.8 }], { exclusive: false });
   addNote(midi);
 }
 
@@ -148,7 +169,7 @@ const keyLabels = computed(() => ({ [tonic.value]: "do", [tonic.value + 12]: "do
 
 const summary = computed(() => {
   const t = TEMPOS.find((x) => x.value === settings.value.tempo)!.label;
-  return `${keyById(settings.value.key).name} 大调 · ${settings.value.length} 个音 · 速度${t}${settings.value.firstGiven ? " · 给出首音" : ""}`;
+  return `${keyById(settings.value.key).name} 大调 · ${settings.value.length} 个音 · 速度${t} · 听 ${settings.value.plays} 遍${settings.value.firstGiven ? " · 给出首音" : ""}`;
 });
 
 
@@ -182,6 +203,9 @@ useHotkeys((e) => {
           <SettingRow label="速度">
             <ChipGroup v-model="settings.tempo" :options="TEMPOS.map((t) => ({ value: t.value, label: t.label }))" />
           </SettingRow>
+          <SettingRow label="播放">
+            <ChipGroup v-model="settings.plays" :options="[1, 2, 3, 5].map((n) => ({ value: n, label: `${n} 遍` }))" />
+          </SettingRow>
           <SettingRow label="提示">
             <ToggleSwitch v-model="settings.firstGiven" label="给出第一个音" />
             <ToggleSwitch v-model="settings.cadence" label="先播放主和弦" class="sm:ml-4" />
@@ -196,11 +220,13 @@ useHotkeys((e) => {
       <StaffView :abc="inputAbc" :marks="round ? inputMarks : ghostMarks" />
 
       <template #secondary>
-        <button class="btn btn-ghost px-3" :disabled="!round" title="主和弦 + 旋律" @click="replay(true)">
+        <button class="btn btn-ghost px-3" :disabled="!round" title="主和弦" @click="playCadence">
           <Music2 class="size-4" /><span class="hidden sm:inline">主和弦</span>
         </button>
-        <button class="btn btn-ghost px-3" :disabled="!round" @click="replay(false)">
-          <RotateCw class="size-4" />重听<span class="kbd ml-1 hidden sm:inline-flex">空格</span>
+        <button class="btn btn-ghost px-3" :disabled="!round || playing || (phase === 'input' && playsLeft <= 0)" @click="replay">
+          <RotateCw class="size-4" />重听
+          <span class="num inline-flex w-3 justify-center text-xs" :class="phase !== 'input' && 'invisible'">{{ playsLeft }}</span>
+          <span class="kbd ml-1 hidden sm:inline-flex">空格</span>
         </button>
         <button class="btn btn-ghost px-3" :disabled="phase !== 'input' || input.length <= given" @click="undo">
           <Delete class="size-4" />撤销<span class="kbd ml-1 hidden sm:inline-flex">⌫</span>
@@ -225,7 +251,7 @@ useHotkeys((e) => {
                 <div class="label" :class="allCorrect && '!text-good'">
                   {{ allCorrect ? "全部正确！" : `正确答案 · 对了 ${results.filter(Boolean).length} / ${results.length}` }}
                 </div>
-                <button class="btn btn-ghost -my-1 h-8 px-3 text-xs" @click="replay(false)"><Play class="size-3.5" />播放</button>
+                <button class="btn btn-ghost -my-1 h-8 px-3 text-xs" @click="replay"><Play class="size-3.5" />播放</button>
               </div>
               <StaffView v-if="!allCorrect" :abc="answerAbc" :scale="1.15" class="mt-1" />
               <div v-else class="grid flex-1 place-items-center text-good"><Check class="size-12" :stroke-width="2.5" /></div>
