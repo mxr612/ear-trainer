@@ -59,11 +59,14 @@ function phrase(r: Round, withCadence: boolean) {
   return notes;
 }
 
+/** Set by the first entered note (undo doesn't clear it): from then on the melody can't be heard again until submitted. */
+const answering = ref(false);
+const canReplay = computed(() => !!round.value && !playing.value && (phase.value !== "input" || (!answering.value && playsLeft.value > 0)));
+
 /** Plays the melody again, using up one of the round's plays (free once checked). */
 function replay() {
-  if (!round.value || playing.value) return;
+  if (!canReplay.value) return;
   if (!checked.value) {
-    if (playsLeft.value <= 0) return;
     playsLeft.value--;
   }
   play(phrase(round.value, false));
@@ -91,20 +94,21 @@ function next() {
   checked.value = false;
   input.value = settings.value.firstGiven ? [r.melody[0]!] : [];
   playsLeft.value = settings.value.plays - 1;
+  answering.value = false;
   play(phrase(r, r.cadence));
 }
 
 function addNote(midi: number) {
   if (!round.value || checked.value) return;
-  if (input.value.length < round.value.melody.length) input.value.push(midi);
+  if (input.value.length < round.value.melody.length) {
+    input.value.push(midi);
+    answering.value = true;
+  }
 }
 
-/**
- * On-screen keyboard. While answering the keys are silent, so the melody can't be
- * found by trying notes against it; before and after a round they sound normally.
- */
+/** On-screen keyboard: sound the note, then record it. */
 function press(midi: number) {
-  if (phase.value !== "input") play([{ midi, offset: 0, duration: 0.8 }], { exclusive: false });
+  play([{ midi, offset: 0, duration: 0.8 }], { exclusive: false });
   addNote(midi);
 }
 
@@ -223,9 +227,9 @@ useHotkeys((e) => {
         <button class="btn btn-ghost px-3" :disabled="!round" title="主和弦" @click="playCadence">
           <Music2 class="size-4" /><span class="hidden sm:inline">主和弦</span>
         </button>
-        <button class="btn btn-ghost px-3" :disabled="!round || playing || (phase === 'input' && playsLeft <= 0)" @click="replay">
+        <button class="btn btn-ghost px-3" :disabled="!canReplay" @click="replay">
           <RotateCw class="size-4" />重听
-          <span class="num inline-flex w-3 justify-center text-xs" :class="phase !== 'input' && 'invisible'">{{ playsLeft }}</span>
+          <span class="num inline-flex w-3 justify-center text-xs" :class="(phase !== 'input' || answering) && 'invisible'">{{ playsLeft }}</span>
           <span class="kbd ml-1 hidden sm:inline-flex">空格</span>
         </button>
         <button class="btn btn-ghost px-3" :disabled="phase !== 'input' || input.length <= given" @click="undo">
