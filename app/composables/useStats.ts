@@ -37,10 +37,15 @@ export function useStats(key: string) {
     return p && p[1] ? Math.round((p[0] / p[1]) * 100) : null;
   }
 
+  /** Number of recorded answers in a category. */
+  function countOf(category: string): number {
+    return state.value.per[category]?.[1] ?? 0;
+  }
+
   function reset() {
     state.value = empty();
     streak.value = 0;
   }
 
-  return { state, streak, record, accuracy, accuracyOf, reset };
+  return { state, streak, record, accuracy, accuracyOf, countOf, reset };
 }
