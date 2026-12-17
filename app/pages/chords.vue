@@ -64,7 +64,9 @@ const summary = computed(() => {
 const detailText = computed(() => {
   const q = question.value;
   if (!q) return "";
-  const names = pitches(q).map((m) => midiToName(m, false)).join(" – ");
+  const spelled = spellChord(q.bass - q.chord.intervals[q.inversion]!, q.chord.intervals);
+  // Bass first, in the order the inversion stacks them.
+  const names = spelled.map((_, i) => spelled[(i + q.inversion) % spelled.length]).join(" – ");
   return `${INVERSION_NAMES[q.inversion]} · ${names}`;
 });
 

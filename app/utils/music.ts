@@ -114,6 +114,30 @@ export const CHORD_STYLES: { id: ChordStyle; name: string }[] = [
   { id: "both", name: "分解 + 柱式" },
 ];
 
+/** Letter steps above the root for each chord interval (thirds stacked on letters). */
+const CHORD_LETTER_STEP: Record<number, number> = { 0: 0, 3: 2, 4: 2, 6: 4, 7: 4, 8: 4, 9: 6, 10: 6, 11: 6 };
+
+/**
+ * Note names of a chord in root position, spelled in thirds (G♯–B–D, not A♭–B–D).
+ * A black-key root is tried both ways and the spelling with fewer accidentals wins.
+ */
+export function spellChord(root: number, intervals: number[]): string[] {
+  const pc = mod(root, 12);
+  const roots = NATURAL_PC.includes(pc)
+    ? [NATURAL_PC.indexOf(pc)]
+    : [NATURAL_PC.indexOf(pc - 1), NATURAL_PC.indexOf(mod(pc + 1, 12))];
+  const options = roots.map((letter0) =>
+    intervals.map((iv) => {
+      const letter = (letter0 + (CHORD_LETTER_STEP[iv] ?? 0)) % 7;
+      let acc = mod(pc + iv - NATURAL_PC[letter]!, 12);
+      if (acc > 6) acc -= 12;
+      return { name: LETTERS[letter]! + (acc > 0 ? "♯".repeat(acc) : "♭".repeat(-acc)), acc: Math.abs(acc) };
+    }),
+  );
+  const cost = (o: { acc: number }[]) => o.reduce((a, x) => a + x.acc + (x.acc > 1 ? 10 : 0), 0);
+  return options.sort((a, b) => cost(a) - cost(b))[0]!.map((x) => x.name);
+}
+
 export const INVERSION_NAMES = ["原位", "第一转位", "第二转位", "第三转位"];
 
 /** Semitone offsets from the bass for the given inversion. */
