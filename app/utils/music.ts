@@ -482,9 +482,32 @@ export function onsets(durations: number[]): { starts: number[]; total: number }
   return { starts, total: t };
 }
 
+// ---------- Piano roll ----------
+
+/** A note on the dictation piano roll. */
+export interface RollNote {
+  midi: number;
+  /** Start and end in eighth-note columns. */
+  start: number;
+  end: number;
+}
+
+/** A melody as roll notes. */
+export function melodyToRoll(melody: number[], durations: number[]): RollNote[] {
+  const { starts } = onsets(durations);
+  return melody.map((midi, i) => ({ midi, start: starts[i]! * 2, end: (starts[i]! + durations[i]!) * 2 }));
+}
+
+/**
+ * A staff with only key, time signature and empty bars. An empty lyric line keeps the
+ * staff as tall as the answer that later replaces it (with solfège under the notes).
+ */
+export function emptyBarsAbc(key: KeyDef, barBeats: number, bars: number): string {
+  const body = Array.from({ length: bars }, () => `x${barBeats}`).join(" | ");
+  return `X:1\n%%stretchlast 1\nM:${barBeats}/4\nL:1/4\nK:${key.abc}\n${body} |]\nw:`;
+}
+
 // ---------- UI marks ----------
 
 /** Highlight applied to a note on the staff. */
 export type NoteMark = "current" | "good" | "bad" | "dim" | "ghost" | "next";
-/** Highlight applied to a key on the on-screen piano. */
-export type KeyMark = "active" | "correct" | "wrong" | "hint";

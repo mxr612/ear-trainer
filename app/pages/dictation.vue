@@ -15,7 +15,6 @@ const settings = useLocalState("dictation.settings", {
   tempo: "mid" as (typeof TEMPOS)[number]["value"],
   range: "mid" as RangeId,
   rhythm: "varied" as RhythmMode,
-  firstGiven: true,
   cadence: true,
   /** Times the melody is played, the first one included. */
   plays: 3,
@@ -32,13 +31,18 @@ interface Round {
   melody: number[];
   durations: number[];
   barBeats: number;
-  low: number;
-  high: number;
   beat: number;
   cadence: boolean;
+  /** The melody as roll notes, the roll's pitch range and its length in eighth-note columns. */
+  answer: RollNote[];
+  low: number;
+  high: number;
+  cols: number;
 }
 const round = shallowRef<Round | null>(null);
-const input = ref<number[]>([]);
+const notes = ref<RollNote[]>([]);
+/** Earlier states of the roll, for undo. */
+const history = ref<RollNote[][]>([]);
 const checked = ref(false);
 /** Plays of the melody left in this round. */
 const playsLeft = ref(0);
@@ -48,11 +52,8 @@ const session = reactive({ total: 0, perfect: 0 });
 const guard = useInputGuard();
 
 const key = computed(() => round.value?.key ?? keyById(settings.value.key));
-const tonic = computed(() => tonicMidi(key.value));
-// The keyboard always spans at least an octave and a half around the tonic, and the whole melody range.
-const low = computed(() => Math.min(tonic.value - 5, round.value?.low ?? Infinity));
-const high = computed(() => Math.max(tonic.value + 12, round.value?.high ?? -Infinity));
-const given = computed(() => (round.value && settings.value.firstGiven ? 1 : 0));
+/** Pitch rows of the roll: the round's melody range, or the chosen range before the first round. */
+const rollRange = computed(() => round.value ?? rangeOf(key.value, settings.value.range));
 
 function phrase(r: Round, withCadence: boolean) {
   const notes: ScheduledNote[] = [];
@@ -67,7 +68,7 @@ function phrase(r: Round, withCadence: boolean) {
   return notes;
 }
 
-/** Set by the first entered note (undo doesn't clear it): from then on the melody can't be heard again until submitted. */
+/** Set by the first drawn note (undo doesn't clear it): from then on the melody can't be heard again until submitted. */
 const answering = ref(false);
 const canReplay = computed(() => !!round.value && !playing.value && (phase.value !== "input" || (!answering.value && playsLeft.value > 0)));
 
@@ -93,112 +94,106 @@ function next() {
   const k = resolveKey(settings.value.key);
   const range = rangeOf(k, settings.value.range);
   const barBeats = settings.value.rhythm === "varied" ? pick([3, 4]) : 4;
+  const melody = generateMelody(k, { length: settings.value.length, low: range.low, high: range.high, maxLeap: range.leap });
+  const durations = generateRhythm(settings.value.length, barBeats, settings.value.rhythm);
   const r: Round = {
     key: k,
-    melody: generateMelody(k, { length: settings.value.length, low: range.low, high: range.high, maxLeap: range.leap }),
-    durations: generateRhythm(settings.value.length, barBeats, settings.value.rhythm),
+    melody,
+    durations,
     barBeats,
-    low: range.low,
-    high: range.high,
     beat: TEMPOS.find((x) => x.value === settings.value.tempo)!.beat,
     cadence: settings.value.cadence,
+    answer: melodyToRoll(melody, durations),
+    low: range.low,
+    high: range.high,
+    cols: onsets(durations).total * 2,
   };
   round.value = r;
   checked.value = false;
-  input.value = settings.value.firstGiven ? [r.melody[0]!] : [];
+  notes.value = [];
+  history.value = [];
   playsLeft.value = settings.value.plays - 1;
   answering.value = false;
   play(phrase(r, r.cadence));
 }
 
-function addNote(midi: number) {
-  if (!round.value || checked.value) return;
-  if (input.value.length < round.value.melody.length) {
-    input.value.push(midi);
-    answering.value = true;
-  }
+/** Draw a note; anything it overlaps is replaced (the melody is one line). */
+function addNote(n: RollNote) {
+  if (phase.value !== "input") return;
+  history.value.push(notes.value);
+  notes.value = [...notes.value.filter((x) => x.end <= n.start || x.start >= n.end), n].sort((a, b) => a.start - b.start);
+  answering.value = true;
 }
 
-/** On-screen keyboard: sound the note, then record it. */
-function press(midi: number) {
-  play([{ midi, offset: 0, duration: 0.8 }], { exclusive: false });
-  addNote(midi);
+function removeNote(i: number) {
+  if (phase.value !== "input") return;
+  history.value.push(notes.value);
+  notes.value = notes.value.filter((_, j) => j !== i);
 }
-
-// MIDI keyboard: the note is already sounded by the MIDI thru, just record it.
-const midi = useMidi();
-midi.onNote((note) => addNote(note));
 
 function undo() {
-  if (checked.value) return;
-  if (input.value.length > given.value) input.value.pop();
+  if (phase.value === "input" && history.value.length) notes.value = history.value.pop()!;
 }
 
-const full = computed(() => !!round.value && input.value.length === round.value.melody.length);
+function sound(midi: number) {
+  play([{ midi, offset: 0, duration: 0.6 }], { exclusive: false });
+}
 
-const results = computed(() => {
-  if (!checked.value || !round.value) return [];
-  return input.value.map((m, i) => m === round.value!.melody[i]);
+const same = (a: RollNote, b: RollNote) => a.midi === b.midi && a.start === b.start && a.end === b.end;
+
+/** A drawn note is right when the answer has the same pitch, onset and length. */
+const result = computed(() => {
+  const r = round.value;
+  if (!checked.value || !r) return null;
+  return {
+    good: notes.value.map((n) => r.answer.some((a) => same(a, n))),
+    missed: r.answer.filter((a) => !notes.value.some((n) => same(a, n))),
+  };
 });
 
 function submit() {
-  if (!full.value || checked.value || !round.value || guard.blocked()) return;
+  const r = round.value;
+  if (!r || checked.value || !notes.value.length || guard.blocked()) return;
   guard.arm();
   checked.value = true;
-  // The given first note doesn't count.
-  const scored = results.value.slice(given.value);
-  noteStats.value.total += scored.length;
-  noteStats.value.correct += scored.filter(Boolean).length;
-  const perfect = results.value.every(Boolean);
-  stats.record(round.value.key.id, perfect);
+  const res = result.value!;
+  const hit = r.answer.length - res.missed.length;
+  noteStats.value.total += r.answer.length;
+  noteStats.value.correct += hit;
+  const perfect = !res.missed.length && res.good.every(Boolean);
+  stats.record(r.key.id, perfect);
   session.total++;
   if (perfect) session.perfect++;
 }
 
 const sessionText = computed(() => (session.total ? `本次 ${session.perfect}/${session.total} 段全对` : ""));
 
-const allCorrect = computed(() => checked.value && results.value.every(Boolean));
-
-const inputAbc = computed(() =>
-  melodyToAbc(input.value, key.value, {
-    placeholders: (round.value?.melody.length ?? settings.value.length) - input.value.length,
-    durations: round.value?.durations,
-    barBeats: round.value?.barBeats,
-  }),
-);
-const total = computed(() => round.value?.melody.length ?? settings.value.length);
-/** Before the first round the staff shows only empty answer slots. */
-const ghostMarks = computed(() => Object.fromEntries(Array.from({ length: total.value }, (_, i) => [i, "ghost" as NoteMark])));
-const inputMarks = computed(() => {
-  const marks: Record<number, NoteMark> = {};
-  if (checked.value) results.value.forEach((ok, i) => (marks[i] = ok ? "good" : "bad"));
-  else if (given.value) marks[0] = "dim";
-  // Remaining answer slots are drawn as faded placeholder notes; the next one pulses.
-  const total = round.value?.melody.length ?? settings.value.length;
-  for (let i = input.value.length; i < total; i++) marks[i] = i === input.value.length ? "next" : "ghost";
-  return marks;
-});
-const answerAbc = computed(() => {
+const score = computed(() => {
   const r = round.value;
-  return r ? melodyToAbc(r.melody, r.key, { solfege: true, durations: r.durations, barBeats: r.barBeats }) : "";
+  const res = result.value;
+  if (!r || !res) return null;
+  const hit = r.answer.length - res.missed.length;
+  return { hit, total: r.answer.length, perfect: !res.missed.length && res.good.every(Boolean) };
 });
 
-const keyMarks = computed(() => {
-  const marks: Record<number, KeyMark> = {};
-  for (const t of [tonic.value - 12, tonic.value, tonic.value + 12]) if (t >= low.value && t <= high.value) marks[t] = "hint";
-  return marks;
+/** Before checking the staff shows only the key, time and bars; afterwards the answer. */
+const staffAbc = computed(() => {
+  const r = round.value;
+  if (!r) return emptyBarsAbc(key.value, 4, 2);
+  if (!checked.value) return emptyBarsAbc(r.key, r.barBeats, r.cols / 2 / r.barBeats);
+  return melodyToAbc(r.melody, r.key, { solfege: true, durations: r.durations, barBeats: r.barBeats });
 });
-const keyLabels = computed(() => {
-  const name = key.value.mode === "minor" ? "la" : "do";
-  const labels: Record<number, string> = {};
-  for (const t of [tonic.value - 12, tonic.value, tonic.value + 12]) if (t >= low.value && t <= high.value) labels[t] = name;
-  return labels;
+const staffMarks = computed(() => {
+  const r = round.value;
+  const res = result.value;
+  if (!r || !res) return {};
+  return Object.fromEntries(r.answer.map((a, i) => [i, res.missed.includes(a) ? "bad" : "good"])) as Record<number, NoteMark>;
 });
 
 const summary = computed(() => {
   const t = TEMPOS.find((x) => x.value === settings.value.tempo)!.label;
   const range = RANGES.find((x) => x.id === settings.value.range)!.label;
-  return `${keyLabel(settings.value.key)} · ${settings.value.length} 个音 · 音域${range}${settings.value.rhythm === "varied" ? " · 节奏变化" : ""} · 速度${t} · 听 ${settings.value.plays} 遍${settings.value.firstGiven ? " · 给出首音" : ""}`;
+  return `${keyLabel(settings.value.key)} · ${settings.value.length} 个音 · 音域${range}${settings.value.rhythm === "varied" ? " · 节奏变化" : ""} · 速度${t} · 听 ${settings.value.plays} 遍`;
 });
 
 
@@ -242,17 +237,35 @@ useHotkeys((e) => {
             <ChipGroup v-model="settings.plays" :options="[1, 2, 3, 5].map((n) => ({ value: n, label: `${n} 遍` }))" />
           </SettingRow>
           <SettingRow label="提示">
-            <ToggleSwitch v-model="settings.firstGiven" label="给出第一个音" />
-            <ToggleSwitch v-model="settings.cadence" label="先播放主和弦" class="sm:ml-4" />
+            <ToggleSwitch v-model="settings.cadence" label="先播放主和弦" />
           </SettingRow>
     
         </SettingsSheet>
       </template>
     </PageHeader>
 
-    <!-- The answer is laid over the keyboard after submitting, so nothing below ever moves. -->
     <PracticeCard :context="summary" :session="sessionText" :live="phase === 'input'">
-      <StaffView :abc="inputAbc" :marks="round ? inputMarks : ghostMarks" />
+      <!-- Key, time and empty bars while answering; the answer once checked. -->
+      <StaffView :abc="staffAbc" :marks="staffMarks" />
+      <div class="mt-1 flex h-6 items-center justify-center text-sm font-medium">
+        <span v-if="score" :class="score.perfect ? 'text-good' : 'text-muted'">
+          {{ score.perfect ? "全部正确" : `对了 ${score.hit} / ${score.total}` }}
+        </span>
+      </div>
+      <PianoRoll
+        class="mt-3"
+        :key-def="key"
+        :low="rollRange.low"
+        :high="rollRange.high"
+        :cols="round?.cols ?? 16"
+        :bar-beats="round?.barBeats ?? 4"
+        :notes="notes"
+        :disabled="phase !== 'input'"
+        :result="result"
+        @add="addNote"
+        @remove="removeNote"
+        @sound="sound"
+      />
 
       <template #secondary>
         <button class="btn btn-ghost px-3" :disabled="!round" title="主和弦" @click="playCadence">
@@ -263,37 +276,16 @@ useHotkeys((e) => {
           <span class="num inline-flex w-3 justify-center text-xs" :class="(phase !== 'input' || answering) && 'invisible'">{{ playsLeft }}</span>
           <span class="kbd ml-1 hidden sm:inline-flex">空格</span>
         </button>
-        <button class="btn btn-ghost px-3" :disabled="phase !== 'input' || input.length <= given" @click="undo">
+        <button class="btn btn-ghost px-3" :disabled="phase !== 'input' || !history.length" @click="undo">
           <Delete class="size-4" />撤销<span class="kbd ml-1 hidden sm:inline-flex">⌫</span>
         </button>
       </template>
       <template #primary>
         <NextButton v-if="phase === 'idle'" hotkey="↵" @click="next"><Play class="size-4" />开始</NextButton>
-        <NextButton v-else-if="phase === 'input'" :disabled="!full" hotkey="↵" @click="submit"><Check class="size-4" />提交</NextButton>
+        <NextButton v-else-if="phase === 'input'" :disabled="!notes.length" hotkey="↵" @click="submit"><Check class="size-4" />提交</NextButton>
         <NextButton v-else hotkey="↵" @click="next">下一段<ArrowRight class="size-4" /></NextButton>
       </template>
 
-      <template #footer>
-        <div class="relative px-3 pb-3 sm:px-5 sm:pb-5">
-          <PianoKeyboard :low="low" :high="high" :marks="keyMarks" :labels="keyLabels" @press="press" />
-          <Transition name="fade">
-            <div
-              v-if="checked && round"
-              class="absolute inset-x-3 top-0 bottom-3 z-10 flex flex-col overflow-auto rounded-b-xl p-4 sm:inset-x-5 sm:bottom-5"
-              :class="allCorrect ? 'bg-good-soft' : 'bg-canvas'"
-            >
-              <div class="flex items-center justify-between">
-                <div class="label" :class="allCorrect && '!text-good'">
-                  {{ allCorrect ? "全部正确！" : `正确答案 · 对了 ${results.filter(Boolean).length} / ${results.length}` }}
-                </div>
-                <button class="btn btn-ghost -my-1 h-8 px-3 text-xs" @click="replay"><Play class="size-3.5" />播放</button>
-              </div>
-              <StaffView v-if="!allCorrect" :abc="answerAbc" :scale="1.15" class="mt-1" />
-              <div v-else class="grid flex-1 place-items-center text-good"><Check class="size-12" :stroke-width="2.5" /></div>
-            </div>
-          </Transition>
-        </div>
-      </template>
     </PracticeCard>
   </div>
 </template>
