@@ -122,7 +122,6 @@ useHotkeys((e) => {
       :answer-name="solved ? question?.chord.name : null"
       :detail="detailText"
       result-class="min-h-24"
-      @settings="showSettings = true"
     >
       <template #result>
         <ChordStack v-if="question" class="mt-2.5" :chord="question.chord" :inversion="question.inversion" />

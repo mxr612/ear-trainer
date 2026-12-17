@@ -18,7 +18,6 @@ const props = defineProps<{
   /** Height reserved for the result line, so solving doesn't move the answers. */
   resultClass?: string;
 }>();
-const emit = defineEmits<{ settings: [] }>();
 
 const phase = computed(() => props.drill.phase.value);
 const session = computed(() => {
@@ -28,7 +27,7 @@ const session = computed(() => {
 </script>
 
 <template>
-  <PracticeCard :context="context" :session="session" :live="phase === 'answering'" @settings="emit('settings')">
+  <PracticeCard :context="context" :session="session" :live="phase === 'answering'">
     <div class="flex flex-col items-center text-center">
       <button
         class="rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent disabled:cursor-not-allowed"

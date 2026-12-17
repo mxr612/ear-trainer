@@ -121,7 +121,6 @@ useHotkeys((e) => {
       :tag="question ? `${modeName(question.mode)}音程` : ''"
       :answer-name="solvedName"
       :detail="question ? `${question.semitones} 个半音` : ''"
-      @settings="showSettings = true"
     >
       <template #answers>
         <IntervalRuler

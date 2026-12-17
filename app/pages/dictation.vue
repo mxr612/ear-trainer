@@ -192,7 +192,7 @@ useHotkeys((e) => {
     </PageHeader>
 
     <!-- The answer is laid over the keyboard after submitting, so nothing below ever moves. -->
-    <PracticeCard :context="summary" :session="sessionText" :live="phase === 'input'" @settings="showSettings = true">
+    <PracticeCard :context="summary" :session="sessionText" :live="phase === 'input'">
       <StaffView :abc="inputAbc" :marks="round ? inputMarks : ghostMarks" />
 
       <template #secondary>

@@ -251,7 +251,7 @@ useHotkeys((e) => {
       </template>
     </PageHeader>
 
-    <PracticeCard :context="summary" :session="sessionText" :live="phase === 'singing'" @settings="showSettings = true">
+    <PracticeCard :context="summary" :session="sessionText" :live="phase === 'singing'">
       <StaffView :abc="abc" :marks="marks" :scale="1.6" />
 
       <p v-if="phase === 'ready' && mic.error.value" class="mt-4 rounded-xl bg-bad-soft px-4 py-2.5 text-sm text-bad">
