@@ -1,0 +1,109 @@
+name: CI/CD
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm generate
+      - name: Verify static output
+        run: |
+          test -f .output/public/index.html
+          test -f .output/public/200.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: .output/public
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: verify
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+      - uses: webfactory/ssh-agent@v0.9.1
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+      - name: Configure the server host key
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_HOST:-}" ] || [ -z "${DEPLOY_HOST_KEY:-}" ]; then
+            echo "::error::DEPLOY_HOST and DEPLOY_HOST_KEY must both be set in the production environment"
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          key_lines=$(printf '%s\n' "$DEPLOY_HOST_KEY" | grep -c '[^[:space:]]' || true)
+          if [ "$key_lines" -ne 1 ]; then
+            echo "::error::DEPLOY_HOST_KEY must hold a single line of key material, found $key_lines"
+            exit 1
+          fi
+          key_type=$(printf '%s\n' "$DEPLOY_HOST_KEY" | awk '{print $1}')
+          key_blob=$(printf '%s\n' "$DEPLOY_HOST_KEY" | awk '{print $2}')
+          host="$DEPLOY_HOST"
+          if [ "$DEPLOY_PORT" != "22" ]; then
+            host="[$DEPLOY_HOST]:$DEPLOY_PORT"
+          fi
+          printf '%s %s %s\n' "$host" "$key_type" "$key_blob" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          ssh-keygen -lf ~/.ssh/known_hosts
+      - name: Check the server host key
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          presented=$(ssh-keyscan -p "$DEPLOY_PORT" -t ed25519 "$DEPLOY_HOST" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $2 " " $3; exit }' || true)
+          pinned=$(awk '{ print $2 " " $3 }' ~/.ssh/known_hosts)
+          if [ -z "$presented" ]; then
+            echo "::error::Could not read a host key from $DEPLOY_HOST"
+            exit 1
+          fi
+          if [ "$presented" != "$pinned" ]; then
+            echo "::error::The host key presented by $DEPLOY_HOST does not match DEPLOY_HOST_KEY"
+            echo "pinned:    $pinned"
+            echo "presented: $presented"
+            exit 1
+          fi
+          echo "Host key for $DEPLOY_HOST matches the pinned key."
+      - name: Sync static build to server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$DEPLOY_PATH'"
+          rsync -az --delay-updates --delete-delay -e "ssh -p $DEPLOY_PORT" \
+            site/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+      - name: Smoke test live site
+        run: |
+          set -euo pipefail
+          curl -fsS https://solfege.mxr612.io/ | grep -q '练耳'
+          curl -fsSI https://solfege.mxr612.io/intervals | head -n 5
