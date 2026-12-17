@@ -120,14 +120,18 @@ useHotkeys((e) => {
       :context="summary"
       :streak="stats.streak.value"
       :can-start="canStart"
-      :tag="question ? CHORD_STYLES.find((s) => s.id === question!.style)!.name : ''"
       :answer-name="solved ? question?.chord.name : null"
       :detail="detailText"
-      result-class="min-h-24"
     >
-      <template #result>
-        <ChordStack v-if="question" class="mt-2.5" :chord="question.chord" :inversion="question.inversion" />
+      <template #stage>
+        <ChordCircle
+          :drill="drill"
+          :can-start="canStart"
+          :chords="enabled"
+          :answer="question ? { chord: question.chord, root: question.bass - question.chord.intervals[question.inversion]! } : null"
+        />
       </template>
+      <template #answers><span /></template>
     </ChoiceDrill>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Play, Volume2, Check, Eye, RotateCw, ArrowRight } from "@lucide/vue";
+import { Play, Eye, RotateCw, ArrowRight } from "@lucide/vue";
 
 /** Card for "listen, then pick" drills (intervals, chords). */
 const props = defineProps<{
@@ -29,25 +29,7 @@ const session = computed(() => {
 <template>
   <PracticeCard :context="context" :session="session" :live="phase === 'answering'">
     <div class="flex flex-col items-center text-center">
-      <button
-        class="rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent disabled:cursor-not-allowed"
-        :aria-label="phase === 'idle' ? '开始' : '重听'"
-        :disabled="phase === 'idle' && !canStart"
-        @click="phase === 'idle' ? drill.next() : drill.replay()"
-      >
-        <SoundOrb
-          :playing="drill.playing.value"
-          :state="phase === 'solved' && !drill.revealed.value ? 'correct' : 'idle'"
-          :shake-key="drill.wrongPicks.value.length"
-          :size="104"
-        >
-          <span class="grid size-9 place-items-center">
-            <Play v-if="phase === 'idle'" class="size-8 translate-x-0.5" fill="currentColor" />
-            <Check v-else-if="phase === 'solved' && !drill.revealed.value" class="size-9" :stroke-width="3" />
-            <Volume2 v-else class="size-8" />
-          </span>
-        </SoundOrb>
-      </button>
+      <slot name="stage"><DrillOrb :drill="drill" :can-start="canStart" /></slot>
 
       <!-- Result line: only says something once there is a result. -->
       <div class="mt-4 flex flex-col items-center justify-center" :class="resultClass ?? 'min-h-16'">
@@ -57,6 +39,8 @@ const session = computed(() => {
           <slot name="result" />
         </template>
         <div v-else-if="phase === 'answering' && tag" class="text-sm text-muted">{{ tag }}</div>
+        <!-- Answer inputs may teleport an action here while the question is open. -->
+        <div v-show="phase === 'answering'" id="drill-pending" class="contents" />
       </div>
     </div>
 
