@@ -48,7 +48,9 @@ const drill = useChoiceDrill<Question>({
   autoNext: () => settings.value.autoNext,
   canStart: () => canStart.value,
 });
-const { question, solved, wrongPicks, next, replay, choose, stateOf, playing } = drill;
+const { question, solved, phase, next, replay, choose } = drill;
+
+const choices = computed(() => enabled.value.map((i) => ({ id: String(i.semitones), label: i.name, sub: i.short })));
 
 // The current question may not fit the new settings, so start over when they change.
 watch(() => JSON.stringify([settings.value.enabled, settings.value.modes]), () => drill.reset());
@@ -65,87 +67,84 @@ const solvedName = computed(() => INTERVALS.find((i) => String(i.semitones) === 
 useHotkeys((e) => {
   if (e.key === " ") {
     e.preventDefault();
-    question.value ? replay() : next();
+    phase.value === "idle" ? next() : replay();
   } else if (e.key === "Enter") {
     e.preventDefault();
     next();
   } else {
-    const idx = ANSWER_KEYS.indexOf(e.key);
-    const target = enabled.value[idx];
-    if (target) choose(String(target.semitones));
+    const target = choices.value[ANSWER_KEYS.indexOf(e.key)];
+    if (target) choose(target.id);
   }
 });
 </script>
 
 <template>
   <div class="space-y-6">
-    <PageHeader :icon="ArrowUpDown" eyebrow="Intervals" title="音程听辨" />
+    <PageHeader :icon="ArrowUpDown" eyebrow="Intervals" title="音程听辨">
+      <template #actions>
+        <SettingsSheet v-model:open="showSettings">
+          <SettingRow label="快速选择">
+            <button
+              v-for="p in INTERVAL_PRESETS"
+              :key="p.name"
+              class="chip"
+              :aria-pressed="p.values.length === settings.enabled.length && p.values.every((v) => settings.enabled.includes(v))"
+              @click="settings.enabled = [...p.values]"
+            >
+              {{ p.name }}
+            </button>
+          </SettingRow>
+          <SettingRow label="音程">
+            <ChipGroup
+              v-model="settings.enabled"
+              multiple
+              :min="2"
+              :options="INTERVALS.map((i) => ({ value: i.semitones, label: i.name }))"
+            />
+          </SettingRow>
+          <SettingRow label="方向">
+            <ChipGroup v-model="settings.modes" multiple :min="1" :options="INTERVAL_MODES.map((m) => ({ value: m.id, label: m.name }))" />
+          </SettingRow>
+          <SettingRow label="节奏">
+            <ToggleSwitch v-model="settings.autoNext" label="答对后自动进入下一题" />
+          </SettingRow>
+        </SettingsSheet>
+      </template>
+    </PageHeader>
 
-    <SettingsPanel v-model:open="showSettings" :summary="summary">
-      <SettingRow label="快速选择">
-        <button
-          v-for="p in INTERVAL_PRESETS"
-          :key="p.name"
-          class="chip"
-          :aria-pressed="p.values.length === settings.enabled.length && p.values.every((v) => settings.enabled.includes(v))"
-          @click="settings.enabled = [...p.values]"
-        >
-          {{ p.name }}
-        </button>
-      </SettingRow>
-      <SettingRow label="音程" hint="至少选择 2 个。">
-        <ChipGroup
-          v-model="settings.enabled"
-          multiple
-          :min="2"
-          :options="INTERVALS.map((i) => ({ value: i.semitones, label: i.name }))"
-        />
-      </SettingRow>
-      <SettingRow label="方向">
-        <ChipGroup v-model="settings.modes" multiple :min="1" :options="INTERVAL_MODES.map((m) => ({ value: m.id, label: m.name }))" />
-      </SettingRow>
-      <SettingRow label="节奏">
-        <ToggleSwitch v-model="settings.autoNext" label="答对后自动进入下一题" />
-      </SettingRow>
-    </SettingsPanel>
-
-    <!-- Stage -->
-    <DrillStage
-      :started="!!question"
-      :tag="question ? `${modeName(question.mode)}音程` : ''"
-      :solved="solvedName"
-      :detail="question ? `${midiToName(question.root)} → ${midiToName(top(question))}` : ''"
-      :wrong-count="wrongPicks.length"
-      :playing="playing"
+    <ChoiceDrill
+      :drill="drill"
+      :choices="choices"
+      :context="summary"
+      :streak="stats.streak.value"
       :can-start="canStart"
-      @start="next"
-      @replay="replay"
-      @next="next"
-    />
-
-    <!-- Answers -->
-    <section class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-      <ChoiceButton
-        v-for="(i, idx) in enabled"
-        :key="i.semitones"
-        :label="i.name"
-        :sub="i.short"
-        :hotkey="ANSWER_KEYS[idx]"
-        :state="stateOf(String(i.semitones))"
-        :disabled="!question || !!solved"
-        @click="choose(String(i.semitones))"
-      />
-    </section>
+      :tag="question ? `${modeName(question.mode)}音程` : ''"
+      :answer-name="solvedName"
+      :detail="question ? `${question.semitones} 个半音` : ''"
+      @settings="showSettings = true"
+    >
+      <template #answers>
+        <IntervalRuler
+          class="mt-2"
+          :enabled="settings.enabled"
+          :phase="phase"
+          :state-of="drill.stateOf"
+          :low="question ? midiToName(Math.min(question.root, top(question))) : ''"
+          :high="question ? midiToName(Math.max(question.root, top(question))) : ''"
+          :answer="solved === null ? null : Number(solved)"
+          @choose="choose"
+        />
+      </template>
+    </ChoiceDrill>
 
     <StatsPanel
-      :ring="stats.accuracy.value"
-      ring-label="正确率"
-      :items="[
-        { label: '已答题', value: stats.state.value.total },
-        { label: '当前连对', value: stats.streak.value },
+      :figures="[
+        { label: '正确率', value: stats.accuracy.value === null ? '—' : `${stats.accuracy.value}%` },
+        { label: '已答', value: stats.state.value.total },
         { label: '最佳连对', value: stats.state.value.bestStreak },
       ]"
-      :breakdown="INTERVALS.map((i) => ({ label: i.name, value: stats.accuracyOf(String(i.semitones)) }))"
+      :rows="INTERVALS.map((i) => ({ label: i.name, value: stats.accuracyOf(String(i.semitones)), count: stats.countOf(String(i.semitones)) }))"
+      rows-title="各音程正确率"
       @reset="stats.reset()"
     />
   </div>
