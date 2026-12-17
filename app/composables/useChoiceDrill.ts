@@ -22,6 +22,7 @@ export type DrillPhase = "idle" | "answering" | "solved";
  *
  * idle ─start→ answering ─correct / reveal→ solved ─next→ answering …
  * "Next" is only possible from `solved`; giving up goes through `reveal`, which counts as wrong.
+ * Results are recorded when a question is solved, never while it is still being answered.
  */
 export function useChoiceDrill<Q>(o: ChoiceDrillOptions<Q>) {
   const { play, preload, playing } = usePiano();
@@ -73,10 +74,10 @@ export function useChoiceDrill<Q>(o: ChoiceDrillOptions<Q>) {
   function choose(id: string) {
     if (phase.value !== "answering" || guard.blocked() || wrongPicks.value.includes(id)) return;
     const correct = id === o.answerOf(question.value!);
-    const firstTry = wrongPicks.value.length === 0;
-    // Only the first attempt counts towards the stats.
-    if (firstTry) record(correct);
     if (correct) {
+      // Recorded only once the question is over, so nothing on screen hints at the answer
+      // while still guessing. Only a right first attempt counts as correct.
+      record(wrongPicks.value.length === 0);
       solved.value = id;
       guard.arm();
       if (o.autoNext()) {
@@ -95,7 +96,7 @@ export function useChoiceDrill<Q>(o: ChoiceDrillOptions<Q>) {
   /** Give up: show the answer. Counts as a wrong first attempt if none was made. */
   function reveal() {
     if (phase.value !== "answering") return;
-    if (wrongPicks.value.length === 0) record(false);
+    record(false);
     solved.value = o.answerOf(question.value!);
     revealed.value = true;
     guard.arm();
