@@ -32,6 +32,10 @@ interface Round {
 const round = shallowRef<Round | null>(null);
 const input = ref<number[]>([]);
 const checked = ref(false);
+/** idle → input → checked → (next) input … */
+const phase = computed(() => (!round.value ? "idle" : checked.value ? "checked" : "input"));
+const session = reactive({ total: 0, perfect: 0 });
+const guard = useInputGuard();
 
 const key = computed(() => round.value?.key ?? keyById(settings.value.key));
 const tonic = computed(() => tonicMidi(key.value));
@@ -56,6 +60,8 @@ function replay(withCadence = round.value?.cadence ?? false) {
 }
 
 function next() {
+  if (phase.value === "input" || guard.blocked()) return;
+  guard.arm();
   const k = keyById(settings.value.key);
   const t = tonicMidi(k);
   const r: Round = {
@@ -84,16 +90,10 @@ function press(midi: number) {
 // MIDI keyboard: the note is already sounded by the MIDI thru, just record it.
 const midi = useMidi();
 midi.onNote((note) => addNote(note));
-const midiConnected = computed(() => midi.status.value === "on" && midi.devices.value.length > 0);
 
 function undo() {
   if (checked.value) return;
   if (input.value.length > given.value) input.value.pop();
-}
-
-function clear() {
-  if (checked.value) return;
-  input.value = input.value.slice(0, given.value);
 }
 
 const full = computed(() => !!round.value && input.value.length === round.value.melody.length);
@@ -104,14 +104,20 @@ const results = computed(() => {
 });
 
 function submit() {
-  if (!full.value || checked.value || !round.value) return;
+  if (!full.value || checked.value || !round.value || guard.blocked()) return;
+  guard.arm();
   checked.value = true;
   // The given first note doesn't count.
   const scored = results.value.slice(given.value);
   noteStats.value.total += scored.length;
   noteStats.value.correct += scored.filter(Boolean).length;
-  stats.record(round.value.key.id, results.value.every(Boolean));
+  const perfect = results.value.every(Boolean);
+  stats.record(round.value.key.id, perfect);
+  session.total++;
+  if (perfect) session.perfect++;
 }
+
+const sessionText = computed(() => (session.total ? `本次 ${session.perfect}/${session.total} 段全对` : ""));
 
 const allCorrect = computed(() => checked.value && results.value.every(Boolean));
 
@@ -160,8 +166,8 @@ useHotkeys((e) => {
     round.value ? replay() : next();
   } else if (e.key === "Enter") {
     e.preventDefault();
-    if (!round.value || checked.value) next();
-    else submit();
+    if (phase.value === "input") submit();
+    else next();
   } else if (e.key === "Backspace") {
     e.preventDefault();
     undo();
@@ -171,107 +177,79 @@ useHotkeys((e) => {
 
 <template>
   <div class="space-y-6">
-    <PageHeader :icon="PenLine" eyebrow="Dictation" title="旋律听写" />
+    <PageHeader :icon="PenLine" eyebrow="Dictation" title="旋律听写">
+      <template #actions>
+        <SettingsSheet v-model:open="showSettings">
+          <SettingRow label="调">
+            <ChipGroup v-model="settings.key" :options="KEYS.map((k) => ({ value: k.id, label: `${k.name} 大调` }))" />
+          </SettingRow>
+          <SettingRow label="长度">
+            <ChipGroup v-model="settings.length" :options="[3, 4, 5, 6, 8].map((n) => ({ value: n, label: `${n} 个音` }))" />
+          </SettingRow>
+          <SettingRow label="速度">
+            <ChipGroup v-model="settings.tempo" :options="TEMPOS.map((t) => ({ value: t.value, label: t.label }))" />
+          </SettingRow>
+          <SettingRow label="提示">
+            <ToggleSwitch v-model="settings.firstGiven" label="给出第一个音" />
+            <ToggleSwitch v-model="settings.cadence" label="先播放主和弦" class="sm:ml-4" />
+          </SettingRow>
+    
+        </SettingsSheet>
+      </template>
+    </PageHeader>
 
-    <SettingsPanel v-model:open="showSettings" :summary="summary">
-      <SettingRow label="调">
-        <ChipGroup v-model="settings.key" :options="KEYS.map((k) => ({ value: k.id, label: `${k.name} 大调` }))" />
-      </SettingRow>
-      <SettingRow label="长度">
-        <ChipGroup v-model="settings.length" :options="[3, 4, 5, 6, 8].map((n) => ({ value: n, label: `${n} 个音` }))" />
-      </SettingRow>
-      <SettingRow label="速度">
-        <ChipGroup v-model="settings.tempo" :options="TEMPOS.map((t) => ({ value: t.value, label: t.label }))" />
-      </SettingRow>
-      <SettingRow label="提示">
-        <ToggleSwitch v-model="settings.firstGiven" label="给出第一个音" />
-        <ToggleSwitch v-model="settings.cadence" label="先播放主和弦" class="sm:ml-4" />
-      </SettingRow>
-    </SettingsPanel>
+    <!-- The answer is laid over the keyboard after submitting, so nothing below ever moves. -->
+    <PracticeCard :context="summary" :session="sessionText" :live="phase === 'input'" @settings="showSettings = true">
+      <StaffView :abc="inputAbc" :marks="round ? inputMarks : ghostMarks" />
 
-    <!--
-      Idle and in-round states share one layout (staff with placeholder slots, progress, action row),
-      and the answer is laid over the keyboard, so nothing below ever moves.
-    -->
-    <section class="card overflow-hidden" :class="round && !checked && 'is-live'">
-      <!-- Sits in the top padding so it never pushes content -->
-      <PianoStatus class="pointer-events-none absolute inset-x-0 top-1 text-center" />
-      <div class="space-y-5 p-5 sm:p-6">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="pill"><span class="size-1.5 rounded-full" :class="playing ? 'bg-accent' : 'bg-line-strong'" />{{ key.name }} 大调 · {{ total }} 个音</span>
-          <span v-if="midiConnected" class="pill text-good"><span class="size-1.5 rounded-full bg-good" />MIDI</span>
-          <div class="ml-auto flex gap-2">
-            <button class="btn btn-ghost px-3" title="播放主和弦与旋律" :disabled="!round" @click="replay(true)"><Music2 class="size-4" /><span class="hidden sm:inline">主和弦</span></button>
-            <button class="btn btn-secondary px-3" :disabled="!round" @click="replay(false)"><RotateCw class="size-4" />重听<span class="kbd ml-1 hidden sm:inline-flex">空格</span></button>
-          </div>
-        </div>
+      <template #secondary>
+        <button class="btn btn-ghost px-3" :disabled="!round" title="主和弦 + 旋律" @click="replay(true)">
+          <Music2 class="size-4" /><span class="hidden sm:inline">主和弦</span>
+        </button>
+        <button class="btn btn-ghost px-3" :disabled="!round" @click="replay(false)">
+          <RotateCw class="size-4" />重听<span class="kbd ml-1 hidden sm:inline-flex">空格</span>
+        </button>
+        <button class="btn btn-ghost px-3" :disabled="phase !== 'input' || input.length <= given" @click="undo">
+          <Delete class="size-4" />撤销<span class="kbd ml-1 hidden sm:inline-flex">⌫</span>
+        </button>
+      </template>
+      <template #primary>
+        <NextButton v-if="phase === 'idle'" hotkey="↵" @click="next"><Play class="size-4" />开始</NextButton>
+        <NextButton v-else-if="phase === 'input'" :disabled="!full" hotkey="↵" @click="submit"><Check class="size-4" />提交</NextButton>
+        <NextButton v-else hotkey="↵" @click="next">下一段<ArrowRight class="size-4" /></NextButton>
+      </template>
 
-        <div>
-          <div class="label mb-2">{{ checked ? "你的答案" : "你的输入" }}</div>
-          <StaffView :abc="inputAbc" :marks="round ? inputMarks : ghostMarks" />
-          <div class="mt-3 flex items-center justify-center gap-1.5">
-            <span
-              v-for="i in total"
-              :key="i"
-              class="h-1.5 w-8 rounded-full transition-colors"
-              :class="
-                checked ? (results[i - 1] ? 'bg-good' : 'bg-bad')
-                : round && i <= input.length ? 'bg-accent' : 'bg-canvas'
-              "
-            />
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex gap-2">
-            <button class="btn btn-ghost px-3" :disabled="!round || checked || input.length <= given" @click="undo">
-              <Delete class="size-4" />撤销<span class="kbd ml-1 hidden sm:inline-flex">⌫</span>
-            </button>
-            <button class="btn btn-ghost px-3" :disabled="!round || checked || input.length <= given" @click="clear">清空</button>
-          </div>
-          <button v-if="!round" class="btn btn-primary" @click="next">
-            <Play class="size-4" />开始<span class="kbd ml-1 hidden sm:inline-flex">空格</span>
-          </button>
-          <button v-else-if="!checked" class="btn btn-primary" :disabled="!full" @click="submit">
-            <Check class="size-4" />提交<span class="kbd ml-1 hidden sm:inline-flex">↵</span>
-          </button>
-          <button v-else class="btn btn-primary" @click="next">
-            下一段<ArrowRight class="size-4" /><span class="kbd ml-1 hidden sm:inline-flex">↵</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="relative px-3 pb-3 sm:px-5 sm:pb-5">
-        <PianoKeyboard :low="low" :high="high" :marks="keyMarks" :labels="keyLabels" @press="press" />
-        <Transition name="fade">
-          <div
-            v-if="checked && round"
-            class="absolute inset-x-3 top-0 bottom-3 z-10 flex flex-col overflow-auto rounded-b-xl p-4 sm:inset-x-5 sm:bottom-5"
-            :class="allCorrect ? 'bg-good-soft' : 'bg-canvas'"
-          >
-            <div class="flex items-center justify-between">
-              <div class="label" :class="allCorrect && '!text-good'">
-                {{ allCorrect ? "全部正确！" : `正确答案 · 对了 ${results.filter(Boolean).length} / ${results.length}` }}
+      <template #footer>
+        <div class="relative px-3 pb-3 sm:px-5 sm:pb-5">
+          <PianoKeyboard :low="low" :high="high" :marks="keyMarks" :labels="keyLabels" @press="press" />
+          <Transition name="fade">
+            <div
+              v-if="checked && round"
+              class="absolute inset-x-3 top-0 bottom-3 z-10 flex flex-col overflow-auto rounded-b-xl p-4 sm:inset-x-5 sm:bottom-5"
+              :class="allCorrect ? 'bg-good-soft' : 'bg-canvas'"
+            >
+              <div class="flex items-center justify-between">
+                <div class="label" :class="allCorrect && '!text-good'">
+                  {{ allCorrect ? "全部正确！" : `正确答案 · 对了 ${results.filter(Boolean).length} / ${results.length}` }}
+                </div>
+                <button class="btn btn-ghost -my-1 h-8 px-3 text-xs" @click="replay(false)"><Play class="size-3.5" />播放</button>
               </div>
-              <button class="btn btn-ghost -my-1 h-8 px-3 text-xs" @click="replay(false)"><Play class="size-3.5" />播放</button>
+              <StaffView v-if="!allCorrect" :abc="answerAbc" :scale="1.15" class="mt-1" />
+              <div v-else class="grid flex-1 place-items-center text-good"><Check class="size-12" :stroke-width="2.5" /></div>
             </div>
-            <StaffView v-if="!allCorrect" :abc="answerAbc" :scale="1.15" class="mt-1" />
-            <div v-else class="grid flex-1 place-items-center text-good"><Check class="size-12" :stroke-width="2.5" /></div>
-          </div>
-        </Transition>
-      </div>
-    </section>
+          </Transition>
+        </div>
+      </template>
+    </PracticeCard>
 
     <StatsPanel
-      :ring="noteAccuracyValue"
-      ring-label="音符正确率"
-      :items="[
-        { label: '已完成旋律', value: stats.state.value.total },
+      :figures="[
+        { label: '音符正确率', value: noteAccuracyValue === null ? '—' : `${noteAccuracyValue}%` },
         { label: '全对率', value: stats.accuracy.value === null ? '—' : `${stats.accuracy.value}%` },
-        { label: '最佳连对', value: stats.state.value.bestStreak },
+        { label: '已完成', value: stats.state.value.total },
       ]"
-      breakdown-title="各调全对率"
-      :breakdown="KEYS.map((k) => ({ label: `${k.name} 大调`, value: stats.accuracyOf(k.id) }))"
+      :rows="KEYS.map((k) => ({ label: `${k.name} 大调`, value: stats.accuracyOf(k.id), count: stats.countOf(k.id) }))"
+      rows-title="各调全对率"
       @reset="resetAll"
     />
   </div>
