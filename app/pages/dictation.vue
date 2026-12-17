@@ -13,6 +13,8 @@ const settings = useLocalState("dictation.settings", {
   key: "C",
   length: 4,
   tempo: "mid" as (typeof TEMPOS)[number]["value"],
+  range: "mid" as RangeId,
+  rhythm: "varied" as RhythmMode,
   firstGiven: true,
   cadence: true,
   /** Times the melody is played, the first one included. */
@@ -28,6 +30,10 @@ onMounted(preload);
 interface Round {
   key: KeyDef;
   melody: number[];
+  durations: number[];
+  barBeats: number;
+  low: number;
+  high: number;
   beat: number;
   cadence: boolean;
 }
@@ -43,8 +49,9 @@ const guard = useInputGuard();
 
 const key = computed(() => round.value?.key ?? keyById(settings.value.key));
 const tonic = computed(() => tonicMidi(key.value));
-const low = computed(() => tonic.value - 5);
-const high = computed(() => tonic.value + 12);
+// The keyboard always spans at least an octave and a half around the tonic, and the whole melody range.
+const low = computed(() => Math.min(tonic.value - 5, round.value?.low ?? Infinity));
+const high = computed(() => Math.max(tonic.value + 12, round.value?.high ?? -Infinity));
 const given = computed(() => (round.value && settings.value.firstGiven ? 1 : 0));
 
 function phrase(r: Round, withCadence: boolean) {
@@ -52,10 +59,11 @@ function phrase(r: Round, withCadence: boolean) {
   let t = 0;
   if (withCadence) {
     const t0 = tonicMidi(r.key);
-    for (const i of [0, 4, 7]) notes.push({ midi: t0 + i - 12, offset: 0, duration: 1.1 });
+    for (const i of tonicTriad(r.key)) notes.push({ midi: t0 + i - 12, offset: 0, duration: 1.1 });
     t = 1.5;
   }
-  r.melody.forEach((midi, i) => notes.push({ midi, offset: t + i * r.beat, duration: r.beat * 0.95 }));
+  const { starts } = onsets(r.durations);
+  r.melody.forEach((midi, i) => notes.push({ midi, offset: t + starts[i]! * r.beat, duration: r.durations[i]! * r.beat * 0.95 }));
   return notes;
 }
 
@@ -76,17 +84,22 @@ function replay() {
 function playCadence() {
   if (!round.value) return;
   const t0 = tonicMidi(round.value.key);
-  play([0, 4, 7].map((i) => ({ midi: t0 + i - 12, offset: 0, duration: 1.1 })));
+  play(tonicTriad(round.value.key).map((i) => ({ midi: t0 + i - 12, offset: 0, duration: 1.1 })));
 }
 
 function next() {
   if (phase.value === "input" || guard.blocked()) return;
   guard.arm();
-  const k = keyById(settings.value.key);
-  const t = tonicMidi(k);
+  const k = resolveKey(settings.value.key);
+  const range = rangeOf(k, settings.value.range);
+  const barBeats = settings.value.rhythm === "varied" ? pick([3, 4]) : 4;
   const r: Round = {
     key: k,
-    melody: generateMelody(k, { length: settings.value.length, low: t - 5, high: t + 12 }),
+    melody: generateMelody(k, { length: settings.value.length, low: range.low, high: range.high, maxLeap: range.leap }),
+    durations: generateRhythm(settings.value.length, barBeats, settings.value.rhythm),
+    barBeats,
+    low: range.low,
+    high: range.high,
     beat: TEMPOS.find((x) => x.value === settings.value.tempo)!.beat,
     cadence: settings.value.cadence,
   };
@@ -147,7 +160,11 @@ const sessionText = computed(() => (session.total ? `本次 ${session.perfect}/$
 const allCorrect = computed(() => checked.value && results.value.every(Boolean));
 
 const inputAbc = computed(() =>
-  melodyToAbc(input.value, key.value, { placeholders: (round.value?.melody.length ?? settings.value.length) - input.value.length }),
+  melodyToAbc(input.value, key.value, {
+    placeholders: (round.value?.melody.length ?? settings.value.length) - input.value.length,
+    durations: round.value?.durations,
+    barBeats: round.value?.barBeats,
+  }),
 );
 const total = computed(() => round.value?.melody.length ?? settings.value.length);
 /** Before the first round the staff shows only empty answer slots. */
@@ -161,19 +178,27 @@ const inputMarks = computed(() => {
   for (let i = input.value.length; i < total; i++) marks[i] = i === input.value.length ? "next" : "ghost";
   return marks;
 });
-const answerAbc = computed(() => (round.value ? melodyToAbc(round.value.melody, round.value.key, { solfege: true }) : ""));
+const answerAbc = computed(() => {
+  const r = round.value;
+  return r ? melodyToAbc(r.melody, r.key, { solfege: true, durations: r.durations, barBeats: r.barBeats }) : "";
+});
 
 const keyMarks = computed(() => {
   const marks: Record<number, KeyMark> = {};
-  marks[tonic.value] = "hint";
-  marks[tonic.value + 12] = "hint";
+  for (const t of [tonic.value - 12, tonic.value, tonic.value + 12]) if (t >= low.value && t <= high.value) marks[t] = "hint";
   return marks;
 });
-const keyLabels = computed(() => ({ [tonic.value]: "do", [tonic.value + 12]: "do" }));
+const keyLabels = computed(() => {
+  const name = key.value.mode === "minor" ? "la" : "do";
+  const labels: Record<number, string> = {};
+  for (const t of [tonic.value - 12, tonic.value, tonic.value + 12]) if (t >= low.value && t <= high.value) labels[t] = name;
+  return labels;
+});
 
 const summary = computed(() => {
   const t = TEMPOS.find((x) => x.value === settings.value.tempo)!.label;
-  return `${keyById(settings.value.key).name} 大调 · ${settings.value.length} 个音 · 速度${t} · 听 ${settings.value.plays} 遍${settings.value.firstGiven ? " · 给出首音" : ""}`;
+  const range = RANGES.find((x) => x.id === settings.value.range)!.label;
+  return `${keyLabel(settings.value.key)} · ${settings.value.length} 个音 · 音域${range}${settings.value.rhythm === "varied" ? " · 节奏变化" : ""} · 速度${t} · 听 ${settings.value.plays} 遍${settings.value.firstGiven ? " · 给出首音" : ""}`;
 });
 
 
@@ -199,10 +224,16 @@ useHotkeys((e) => {
       <template #actions>
         <SettingsSheet v-model:open="showSettings">
           <SettingRow label="调">
-            <ChipGroup v-model="settings.key" :options="KEYS.map((k) => ({ value: k.id, label: `${k.name} 大调` }))" />
+            <ChipGroup v-model="settings.key" :options="keyOptions()" />
+          </SettingRow>
+          <SettingRow label="音域">
+            <ChipGroup v-model="settings.range" :options="RANGES.map((r) => ({ value: r.id, label: r.label }))" />
+          </SettingRow>
+          <SettingRow label="节奏">
+            <ChipGroup v-model="settings.rhythm" :options="[{ value: 'even', label: '均匀' }, { value: 'varied', label: '变化' }]" />
           </SettingRow>
           <SettingRow label="长度">
-            <ChipGroup v-model="settings.length" :options="[3, 4, 5, 6, 8].map((n) => ({ value: n, label: `${n} 个音` }))" />
+            <ChipGroup v-model="settings.length" :options="[4, 6, 8, 10, 12].map((n) => ({ value: n, label: `${n} 个音` }))" />
           </SettingRow>
           <SettingRow label="速度">
             <ChipGroup v-model="settings.tempo" :options="TEMPOS.map((t) => ({ value: t.value, label: t.label }))" />

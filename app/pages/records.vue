@@ -14,7 +14,7 @@ const sing = useStats("sing");
 const singCents = useLocalState("sing.extra", { sumCents: 0, notes: 0 });
 
 const keyRows = (s: ReturnType<typeof useStats>) =>
-  KEYS.map((k) => ({ label: `${k.name} 大调`, value: s.accuracyOf(k.id), count: s.countOf(k.id) }));
+  KEYS.map((k) => ({ label: k.label, value: s.accuracyOf(k.id), count: s.countOf(k.id) }));
 
 const sections = computed(() => [
   {

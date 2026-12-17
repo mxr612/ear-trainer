@@ -14,8 +14,8 @@ const activeNodes = new Set<OscillatorNode>();
 
 const LOAD_TIMEOUT_MS = 15000;
 const VELOCITY = 85;
-// C3..G5 — the range used by the exercises (plus a little margin).
-const NOTE_RANGE = Array.from({ length: 36 }, (_, i) => 46 + i);
+// A♭2..C6 — the range used by the exercises (plus a little margin).
+const NOTE_RANGE = Array.from({ length: 41 }, (_, i) => 44 + i);
 
 /** Simple triangle-wave tone, used when the piano samples fail to load. */
 function synthNote(midi: number, time: number, duration: number) {

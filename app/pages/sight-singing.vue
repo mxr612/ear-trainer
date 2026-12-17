@@ -8,8 +8,6 @@ const TEMPOS = [
   { value: "mid", label: "中", beat: 0.8 },
   { value: "fast", label: "快", beat: 0.6 },
 ] as const;
-/** Beats of tonic clicks before the first note. */
-const COUNT_IN = 4;
 /** The start of each note's beat is ignored, so a late or sliding entry isn't scored. */
 const ONSET = 0.3;
 /** A note counts as sung when pitch was detected in at least this share of its scored frames. */
@@ -17,8 +15,10 @@ const MIN_VOICED = 0.3;
 
 const settings = useLocalState("sing.settings", {
   key: "C",
-  length: 5,
+  length: 6,
   tempo: "mid" as (typeof TEMPOS)[number]["value"],
+  range: "mid" as RangeId,
+  rhythm: "varied" as RhythmMode,
   tolerance: 40,
   foldOctave: true,
   solfege: true,
@@ -40,7 +40,18 @@ interface NoteResult {
 const phase = ref<Phase>("idle");
 const session = reactive({ total: 0, perfect: 0 });
 const guard = useInputGuard();
-const round = shallowRef<{ key: KeyDef; melody: number[]; beat: number } | null>(null);
+interface Round {
+  key: KeyDef;
+  melody: number[];
+  durations: number[];
+  /** Note onsets in beats. */
+  starts: number[];
+  /** Total length in beats. */
+  length: number;
+  barBeats: number;
+  beat: number;
+}
+const round = shallowRef<Round | null>(null);
 /** Index of the note whose beat is sounding now; -1 during the count-in. */
 const idx = ref(-1);
 /** Count-in beats left before the first note. */
@@ -67,17 +78,18 @@ function onFrame(r: PitchReading | null, now: number) {
   while (samples.length && samples[0]!.t < now - 7000) samples.shift();
   if (phase.value !== "singing" || !round.value || !startsAt) return;
 
-  const beatMs = round.value.beat * 1000;
-  const elapsed = now - startsAt;
-  if (elapsed < 0) {
-    countIn.value = Math.ceil(-elapsed / beatMs);
+  const rd = round.value;
+  const beats = (now - startsAt) / (rd.beat * 1000);
+  if (beats < 0) {
+    countIn.value = Math.ceil(-beats);
     return;
   }
   countIn.value = 0;
-  const i = Math.floor(elapsed / beatMs);
-  if (i >= round.value.melody.length) return finish();
+  if (beats >= rd.length) return finish();
+  let i = rd.starts.length - 1;
+  while (rd.starts[i]! > beats) i--;
   idx.value = i;
-  if (elapsed / beatMs - i < ONSET) return;
+  if ((beats - rd.starts[i]!) / rd.durations[i]! < ONSET) return;
   frames[i]!++;
   if (r) devs[i]!.push(deviation(r.midi, round.value.melody[i]!));
 }
@@ -114,11 +126,18 @@ const sessionText = computed(() => (session.total ? `本次 ${session.perfect}/$
 function newMelody() {
   if (phase.value === "singing" || guard.blocked()) return;
   guard.arm();
-  const k = keyById(settings.value.key);
-  const t = tonicMidi(k);
+  const k = resolveKey(settings.value.key);
+  const range = rangeOf(k, settings.value.range);
+  const barBeats = settings.value.rhythm === "varied" ? pick([3, 4]) : 4;
+  const durations = generateRhythm(settings.value.length, barBeats, settings.value.rhythm);
+  const { starts, total } = onsets(durations);
   round.value = {
     key: k,
-    melody: generateMelody(k, { length: settings.value.length, low: t - 5, high: t + 9, maxLeap: 3, repeatWeight: 0 }),
+    melody: generateMelody(k, { length: settings.value.length, low: range.low, high: range.high, maxLeap: range.leap, repeatWeight: 0 }),
+    durations,
+    starts,
+    length: total,
+    barBeats,
     beat: TEMPOS.find((x) => x.value === settings.value.tempo)!.beat,
   };
   results.value = [];
@@ -131,17 +150,18 @@ async function startSinging() {
   guard.arm();
   const ok = await mic.start();
   if (!ok) return;
-  const { beat, key } = round.value;
+  const { beat, key, barBeats } = round.value;
   const t = tonicMidi(key);
   frames = round.value.melody.map(() => 0);
   devs = round.value.melody.map(() => []);
   idx.value = -1;
-  countIn.value = COUNT_IN;
+  countIn.value = barBeats;
   startsAt = 0;
   phase.value = "singing";
-  await play(Array.from({ length: COUNT_IN }, (_, i) => ({ midi: t, offset: i * beat, duration: beat * 0.3 })));
+  // One bar of tonic clicks as the count-in.
+  await play(Array.from({ length: barBeats }, (_, i) => ({ midi: t, offset: i * beat, duration: beat * 0.3 })));
   // play() schedules 50ms ahead of the audio clock.
-  startsAt = performance.now() + 50 + COUNT_IN * beat * 1000;
+  startsAt = performance.now() + 50 + barBeats * beat * 1000;
 }
 
 /** Abandon this pass without scoring it. */
@@ -156,10 +176,11 @@ function abort() {
 /** Tonic chord arpeggio, then the tonic. */
 function playTonic() {
   const t = tonicMidi(shownKey.value);
+  const [, third, fifth] = tonicTriad(shownKey.value);
   play([
     { midi: t, offset: 0, duration: 0.5 },
-    { midi: t + 4, offset: 0.35, duration: 0.5 },
-    { midi: t + 7, offset: 0.7, duration: 0.5 },
+    { midi: t + third!, offset: 0.35, duration: 0.5 },
+    { midi: t + fifth!, offset: 0.7, duration: 0.5 },
     { midi: t, offset: 1.2, duration: 1.2 },
   ]);
 }
@@ -170,7 +191,7 @@ function playFirst() {
 
 function playMelody() {
   const r = round.value;
-  if (r) play(r.melody.map((midi, i) => ({ midi, offset: i * r.beat, duration: r.beat * 0.95 })));
+  if (r) play(r.melody.map((midi, i) => ({ midi, offset: r.starts[i]! * r.beat, duration: r.durations[i]! * r.beat * 0.95 })));
 }
 
 // ----- Display -----
@@ -180,7 +201,11 @@ const shownLength = computed(() => round.value?.melody.length ?? settings.value.
 /** Before the first melody the staff shows empty slots, so the card keeps its shape. */
 const abc = computed(() =>
   round.value
-    ? melodyToAbc(round.value.melody, round.value.key, { solfege: settings.value.solfege })
+    ? melodyToAbc(round.value.melody, round.value.key, {
+        solfege: settings.value.solfege,
+        durations: round.value.durations,
+        barBeats: round.value.barBeats,
+      })
     : melodyToAbc([], shownKey.value, { solfege: settings.value.solfege, placeholders: shownLength.value }),
 );
 
@@ -210,13 +235,13 @@ function centsText(c: number) {
 
 const traceRange = computed(() => {
   if (!round.value) return { low: 55, high: 79 };
-  const t = tonicMidi(round.value.key);
-  return { low: t - 6, high: t + 10 };
+  const m = round.value.melody;
+  return { low: Math.min(...m) - 2, high: Math.max(...m) + 2 };
 });
 
 const summary = computed(
   () =>
-    `${keyById(settings.value.key).name} 大调 · ${settings.value.length} 个音 · 速度${TEMPOS.find((t) => t.value === settings.value.tempo)!.label} · 容差 ±${settings.value.tolerance} 音分${settings.value.foldOctave ? " · 不限八度" : ""}`,
+    `${keyLabel(settings.value.key)} · ${settings.value.length} 个音 · 音域${RANGES.find((r) => r.id === settings.value.range)!.label}${settings.value.rhythm === "varied" ? " · 节奏变化" : ""} · 速度${TEMPOS.find((t) => t.value === settings.value.tempo)!.label} · 容差 ±${settings.value.tolerance} 音分${settings.value.foldOctave ? " · 不限八度" : ""}`,
 );
 
 
@@ -242,10 +267,16 @@ useHotkeys((e) => {
       <template #actions>
         <SettingsSheet v-model:open="showSettings">
           <SettingRow label="调">
-            <ChipGroup v-model="settings.key" :options="KEYS.map((k) => ({ value: k.id, label: `${k.name} 大调` }))" />
+            <ChipGroup v-model="settings.key" :options="keyOptions()" />
+          </SettingRow>
+          <SettingRow label="音域">
+            <ChipGroup v-model="settings.range" :options="RANGES.map((r) => ({ value: r.id, label: r.label }))" />
+          </SettingRow>
+          <SettingRow label="节奏">
+            <ChipGroup v-model="settings.rhythm" :options="[{ value: 'even', label: '均匀' }, { value: 'varied', label: '变化' }]" />
           </SettingRow>
           <SettingRow label="长度">
-            <ChipGroup v-model="settings.length" :options="[3, 4, 5, 6, 8].map((n) => ({ value: n, label: `${n} 个音` }))" />
+            <ChipGroup v-model="settings.length" :options="[4, 6, 8, 10, 12].map((n) => ({ value: n, label: `${n} 个音` }))" />
           </SettingRow>
           <SettingRow label="速度">
             <ChipGroup v-model="settings.tempo" :options="TEMPOS.map((t) => ({ value: t.value, label: t.label }))" />
@@ -275,10 +306,10 @@ useHotkeys((e) => {
           <div class="flex items-center gap-1.5">
             <template v-if="countIn">
               <span
-                v-for="n in COUNT_IN"
+                v-for="n in round!.barBeats"
                 :key="n"
                 class="size-2.5 rounded-full transition-colors"
-                :class="n <= COUNT_IN - countIn + 1 ? 'bg-accent' : 'bg-line'"
+                :class="n <= round!.barBeats - countIn + 1 ? 'bg-accent' : 'bg-line'"
               />
             </template>
             <template v-else>
@@ -321,7 +352,7 @@ useHotkeys((e) => {
             class="rounded-full px-3 py-1 text-xs tabular-nums"
             :class="r.status === 'hit' ? 'bg-good-soft text-good' : 'bg-bad-soft text-bad'"
           >
-            {{ SOLFEGE[scaleDegree(round!.melody[i]!, round!.key)] }}
+            {{ solfegeOf(round!.melody[i]!, round!.key) }}
             {{ r.status === "miss" ? "未唱" : centsText(r.cents) }}
           </span>
         </div>

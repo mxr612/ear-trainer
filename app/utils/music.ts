@@ -126,9 +126,14 @@ export function invert(intervals: number[], inversion: number): number[] {
 
 // ---------- Keys & spelling ----------
 
+export type KeyMode = "major" | "minor";
+
 export interface KeyDef {
   id: string;
   name: string;
+  /** Display name, e.g. "C 大调" / "a 小调". */
+  label: string;
+  mode: KeyMode;
   /** Pitch class of the tonic. */
   tonicPc: number;
   /** Letter index (0 = C … 6 = B) of the tonic. */
@@ -137,33 +142,80 @@ export interface KeyDef {
   abc: string;
 }
 
+const major = (id: string, name: string, tonicPc: number, letter: number): KeyDef =>
+  ({ id, name, label: `${name} 大调`, mode: "major", tonicPc, letter, abc: id });
+const minor = (id: string, name: string, tonicPc: number, letter: number): KeyDef =>
+  ({ id, name, label: `${name} 小调`, mode: "minor", tonicPc, letter, abc: id });
+
 export const KEYS: KeyDef[] = [
-  { id: "C", name: "C", tonicPc: 0, letter: 0, abc: "C" },
-  { id: "G", name: "G", tonicPc: 7, letter: 4, abc: "G" },
-  { id: "D", name: "D", tonicPc: 2, letter: 1, abc: "D" },
-  { id: "A", name: "A", tonicPc: 9, letter: 5, abc: "A" },
-  { id: "F", name: "F", tonicPc: 5, letter: 3, abc: "F" },
-  { id: "Bb", name: "B♭", tonicPc: 10, letter: 6, abc: "Bb" },
-  { id: "Eb", name: "E♭", tonicPc: 3, letter: 2, abc: "Eb" },
+  major("C", "C", 0, 0),
+  major("G", "G", 7, 4),
+  major("D", "D", 2, 1),
+  major("A", "A", 9, 5),
+  major("F", "F", 5, 3),
+  major("Bb", "B♭", 10, 6),
+  major("Eb", "E♭", 3, 2),
+  minor("Am", "a", 9, 5),
+  minor("Em", "e", 4, 2),
+  minor("Bm", "b", 11, 6),
+  minor("Dm", "d", 2, 1),
+  minor("Gm", "g", 7, 4),
+  minor("Cm", "c", 0, 0),
 ];
+
+/** Settings value meaning "a different key every round". */
+export const RANDOM_KEY = "random";
 
 export function keyById(id: string): KeyDef {
   return KEYS.find((k) => k.id === id) ?? KEYS[0]!;
 }
 
+/** The key for a new round: the chosen one, or any key when set to random. */
+export function resolveKey(id: string): KeyDef {
+  return id === RANDOM_KEY ? pick(KEYS) : keyById(id);
+}
+
+export function keyOptions() {
+  return [{ value: RANDOM_KEY, label: "随机" }, ...KEYS.map((k) => ({ value: k.id, label: k.label }))];
+}
+
+export function keyLabel(id: string) {
+  return id === RANDOM_KEY ? "随机调" : keyById(id).label;
+}
+
 const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11];
+const MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10];
 const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
 const NATURAL_PC = [0, 2, 4, 5, 7, 9, 11];
 export const SOLFEGE = ["do", "re", "mi", "fa", "sol", "la", "si"];
 
-/** Tonic placed between G3 and F♯4 so melodies sit comfortably on a treble staff. */
+const stepsOf = (key: KeyDef) => (key.mode === "minor" ? MINOR_STEPS : MAJOR_STEPS);
+
+/** Tonic placed between B♭3 and A4 so melodies sit on the treble staff rather than below it. */
 export function tonicMidi(key: KeyDef): number {
-  return key.tonicPc <= 6 ? 60 + key.tonicPc : 48 + key.tonicPc;
+  return key.tonicPc <= 9 ? 60 + key.tonicPc : 48 + key.tonicPc;
 }
 
-/** Scale degree (0-6) of a pitch in a major key, or -1 if chromatic. */
+/** Intervals of the tonic triad above the tonic. */
+export function tonicTriad(key: KeyDef): number[] {
+  return [0, key.mode === "minor" ? 3 : 4, 7];
+}
+
+/** Scale degree (0-6) of a pitch in the key's natural scale, or -1 if chromatic. */
 export function scaleDegree(midi: number, key: KeyDef): number {
-  return MAJOR_STEPS.indexOf(mod(midi - key.tonicPc, 12));
+  return stepsOf(key).indexOf(mod(midi - key.tonicPc, 12));
+}
+
+/**
+ * Movable-do syllable. Minor keys are sung la-based (la si do …), with the
+ * raised sixth and seventh of melodic/harmonic minor as ♯fa and ♯sol.
+ */
+export function solfegeOf(midi: number, key: KeyDef): string {
+  const d = scaleDegree(midi, key);
+  if (key.mode === "major") return SOLFEGE[d] ?? "*";
+  if (d >= 0) return SOLFEGE[(d + 5) % 7]!;
+  const pc = mod(midi - key.tonicPc, 12);
+  return pc === 11 ? "♯sol" : pc === 9 ? "♯fa" : "*";
 }
 
 interface Spelling {
@@ -218,32 +270,57 @@ function midiToAbc(midi: number, key: KeyDef): string {
 export interface AbcOptions {
   /** Show solfège syllables under the notes. */
   solfege?: boolean;
-  /** Notes per bar line. */
-  perBar?: number;
-  /** Number of trailing placeholder rests to show (for unanswered slots). */
+  /** Length of each note (notes first, then placeholders) in beats; quarter notes when omitted. */
+  durations?: number[];
+  /** Beats per bar (time signature x/4). */
+  barBeats?: number;
+  /** Number of trailing placeholder notes to show (for unanswered slots). */
   placeholders?: number;
 }
 
+const ABC_LENGTH: Record<number, string> = { 0.5: "/", 1: "", 1.5: "3/2", 2: "2", 3: "3", 4: "4" };
+
 export function melodyToAbc(notes: number[], key: KeyDef, opts: AbcOptions = {}): string {
-  const perBar = opts.perBar ?? 4;
-  const tokens: string[] = notes.map((n) => midiToAbc(n, key));
+  const barBeats = opts.barBeats ?? 4;
   // Placeholders are real notes (middle line) that the staff renders faded as "ghost" slots.
-  for (let i = 0; i < (opts.placeholders ?? 0); i++) tokens.push("B");
-  const body: string[] = [];
-  tokens.forEach((t, i) => {
-    body.push(t);
-    if ((i + 1) % perBar === 0 && i < tokens.length - 1) body.push("|");
+  const pitches = [...notes.map((n) => midiToAbc(n, key)), ...Array<string>(opts.placeholders ?? 0).fill("B")];
+  let body = "";
+  let pos = 0;
+  pitches.forEach((p, i) => {
+    const d = opts.durations?.[i] ?? 1;
+    body += p + (ABC_LENGTH[d] ?? "");
+    pos += d;
+    const next = opts.durations?.[i + 1] ?? 1;
+    if (i === pitches.length - 1) return;
+    if (pos % barBeats === 0) body += " | ";
+    // Two eighths within one beat are beamed (no space between them in ABC).
+    else if (!(d === 0.5 && next === 0.5 && pos % 1 === 0.5)) body += " ";
   });
-  let abc = `X:1\n%%stretchlast 1\nL:1/4\nK:${key.abc}\n${body.join(" ")} |]`;
-  if (opts.solfege && tokens.length) {
+  let abc = `X:1\n%%stretchlast 1\nM:${barBeats}/4\nL:1/4\nK:${key.abc}\n${body} |]`;
+  if (opts.solfege && pitches.length) {
     // Placeholders get a dot so the lyric line (and the staff height) is the same before and after.
-    const syl = [...notes.map((n) => SOLFEGE[scaleDegree(n, key)] ?? "*"), ...Array(opts.placeholders ?? 0).fill("·")];
+    const syl = [...notes.map((n) => solfegeOf(n, key)), ...Array(opts.placeholders ?? 0).fill("·")];
     abc += `\nw: ${syl.join(" ")}`;
   }
   return abc;
 }
 
 // ---------- Melody generation ----------
+
+export type RangeId = "narrow" | "mid" | "wide";
+
+/** Melodic range around the tonic (semitones) and the largest leap (scale steps). */
+export const RANGES: { id: RangeId; label: string; low: number; high: number; leap: number }[] = [
+  { id: "narrow", label: "窄", low: -3, high: 7, leap: 3 },
+  { id: "mid", label: "中", low: -5, high: 9, leap: 4 },
+  { id: "wide", label: "宽", low: -8, high: 14, leap: 5 },
+];
+
+export function rangeOf(key: KeyDef, id: RangeId) {
+  const r = RANGES.find((x) => x.id === id) ?? RANGES[1]!;
+  const t = tonicMidi(key);
+  return { low: t + r.low, high: t + r.high, leap: r.leap };
+}
 
 export interface MelodyOptions {
   length: number;
@@ -256,38 +333,129 @@ export interface MelodyOptions {
   repeatWeight?: number;
 }
 
-/** Random diatonic melody that starts and ends on the tonic, moving mostly by step. */
+/**
+ * Random tonal melody following common voice-leading rules:
+ * starts on a tonic-triad note, moves mostly by step, follows a leap with a step
+ * the other way, never leaps a tritone, and closes on the tonic approached by step
+ * (re–do or si–do; in minor the leading tone is raised, with the sixth raised too
+ * when it leads up to it, so there's no augmented second).
+ */
 export function generateMelody(key: KeyDef, opts: MelodyOptions): number[] {
+  // The raised notes of minor are only known once the line is drawn, so redraw the rare line they make awkward.
+  let melody = draftMelody(key, opts);
+  for (let i = 0; i < 50 && !singable(melody, key); i++) melody = draftMelody(key, opts);
+  return melody;
+}
+
+/** No tritone leaps and no augmented second (natural sixth ↔ raised seventh of minor). */
+function singable(melody: number[], key: KeyDef): boolean {
+  return melody.every((m, i) => {
+    if (!i) return true;
+    const prev = melody[i - 1]!;
+    if (Math.abs(m - prev) === 6) return false;
+    const pcs = [mod(prev - key.tonicPc, 12), mod(m - key.tonicPc, 12)].sort((x, y) => x - y);
+    return !(key.mode === "minor" && Math.abs(m - prev) === 3 && pcs[0] === 8 && pcs[1] === 11);
+  });
+}
+
+function draftMelody(key: KeyDef, opts: MelodyOptions): number[] {
   const tonic = tonicMidi(key);
+  const steps = stepsOf(key);
   const maxLeap = opts.maxLeap ?? 4;
-  const toMidi = (d: number) => tonic + 12 * Math.floor(d / 7) + MAJOR_STEPS[mod(d, 7)]!;
-  const inRange = (d: number) => {
-    const m = toMidi(d);
-    return m >= opts.low && m <= opts.high;
+  const base = (d: number) => tonic + 12 * Math.floor(d / 7) + steps[mod(d, 7)]!;
+  const inRange = (d: number) => base(d) >= opts.low && base(d) <= opts.high;
+  const leapWeight = [opts.repeatWeight ?? 0.5, 5, 2.4, 1.3, 0.8, 0.5];
+  const n = Math.max(3, opts.length);
+
+  const starts = [0, 2, 4, -3].filter(inRange);
+  const degrees = [weightedPick(starts, starts.map((d) => (d === 0 ? 4 : 2)))];
+
+  const choose = (prev: number, last: number, filter: (d: number) => boolean = () => true) => {
+    const options: number[] = [];
+    const ws: number[] = [];
+    for (let m = -maxLeap; m <= maxLeap; m++) {
+      const d = prev + m;
+      if (!inRange(d) || !filter(d) || Math.abs(base(d) - base(prev)) === 6) continue;
+      let w = leapWeight[Math.abs(m)] ?? 0.3;
+      // Recover from a leap: step back the other way.
+      if (Math.abs(last) >= 2 && m !== 0) w *= Math.sign(m) !== Math.sign(last) ? (Math.abs(m) === 1 ? 4 : 1) : 0.15;
+      if (w > 0) {
+        options.push(d);
+        ws.push(w);
+      }
+    }
+    return options.length ? weightedPick(options, ws) : null;
   };
 
-  const moves = [-4, -3, -2, -1, 0, 1, 2, 3, 4].filter((m) => Math.abs(m) <= maxLeap);
-  const weights = moves.map((m) => ({ 0: opts.repeatWeight ?? 0.6, 1: 5, 2: 2.5, 3: 1.2, 4: 0.8 })[Math.abs(m) as 0 | 1 | 2 | 3 | 4]);
-
-  const degrees = [0];
-  for (let i = 1; i < opts.length; i++) {
-    const prev = degrees[i - 1]!;
-    if (i === opts.length - 1) {
-      // End on the tonic closest to the previous note.
-      const target = [-7, 0, 7].map((t) => t).filter(inRange).sort((a, b) => Math.abs(a - prev) - Math.abs(b - prev))[0] ?? 0;
-      degrees.push(target);
-      break;
-    }
-    const options = moves.map((m) => prev + m);
-    let ws = options.map((d, j) => (inRange(d) ? weights[j]! : 0));
-    // Without repeats, the second-to-last note must not be the tonic we're about to end on.
-    if (opts.repeatWeight === 0 && i === opts.length - 2) {
-      const avoid = ws.map((w, j) => (mod(options[j]!, 7) === 0 ? 0 : w));
-      if (avoid.some((w) => w > 0)) ws = avoid;
-    }
-    degrees.push(weightedPick(options, ws));
+  while (degrees.length < n - 2) {
+    const prev = degrees.at(-1)!;
+    const last = degrees.length > 1 ? prev - degrees.at(-2)! : 0;
+    degrees.push(choose(prev, last) ?? prev);
   }
-  return degrees.map(toMidi);
+  // Cadence: a note a step from a tonic, then that tonic.
+  const prev = degrees.at(-1)!;
+  const last = degrees.length > 1 ? prev - degrees.at(-2)! : 0;
+  const tonics = [-7, 0, 7].filter(inRange);
+  const nearTonic = (d: number) => tonics.some((t) => Math.abs(d - t) === 1);
+  const penult = choose(prev, last, (d) => nearTonic(d) && d !== prev) ?? choose(prev, last, nearTonic) ?? 1;
+  degrees.push(penult);
+  degrees.push(tonics.sort((a, b) => Math.abs(a - penult) - Math.abs(b - penult))[0] ?? 0);
+
+  return degrees.map((d, i) => {
+    let midi = base(d);
+    if (key.mode === "minor") {
+      const next = degrees[i + 1];
+      // Seventh leading up to the tonic → raised.
+      if (mod(d, 7) === 6 && next === d + 1) midi += 1;
+      // Sixth leading up to a raised seventh → raised as well.
+      if (mod(d, 7) === 5 && next === d + 1 && degrees[i + 2] === d + 2) midi += 1;
+    }
+    return midi;
+  });
+}
+
+export type RhythmMode = "even" | "varied";
+
+/**
+ * Note lengths in beats for a melody of n notes in barBeats/4 time.
+ * Even: all quarters. Varied: quarters, eighth pairs, halves and dotted
+ * quarter + eighth, kept inside the bar; halves and dotted figures start on strong beats.
+ * The last note always lasts until the end of its bar.
+ */
+export function generateRhythm(n: number, barBeats: number, mode: RhythmMode): number[] {
+  const out: number[] = [];
+  let pos = 0;
+  while (out.length < n - 1) {
+    const left = n - 1 - out.length;
+    const inBar = pos % barBeats;
+    const room = barBeats - inBar;
+    const strong = inBar % 2 === 0;
+    const cells = (mode === "even"
+      ? [{ d: [1], w: 1 }]
+      : [
+          { d: [1], w: 4 },
+          { d: [0.5, 0.5], w: 2 },
+          { d: [2], w: strong ? 1.5 : 0 },
+          { d: [1.5, 0.5], w: strong ? 1 : 0 },
+        ]
+    ).filter((c) => c.w > 0 && c.d.length <= left && c.d.reduce((a, b) => a + b, 0) <= room);
+    const c = weightedPick(cells, cells.map((x) => x.w));
+    out.push(...c.d);
+    pos += c.d.reduce((a, b) => a + b, 0);
+  }
+  out.push(barBeats - (pos % barBeats));
+  return out;
+}
+
+/** Onset of each note in beats, plus the total length. */
+export function onsets(durations: number[]): { starts: number[]; total: number } {
+  const starts: number[] = [];
+  let t = 0;
+  for (const d of durations) {
+    starts.push(t);
+    t += d;
+  }
+  return { starts, total: t };
 }
 
 // ---------- UI marks ----------
